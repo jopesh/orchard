@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Orchard
+Comment=Listen to Apple Music
+Comment[da]=Lyt til Apple Music
+GenericName=Music Player
+GenericName[da]=Musikafspiller
+Keywords=apple;music;itunes;streaming;
+Exec=orchard
+Icon=orchard
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=orchard

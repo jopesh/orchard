@@ -1,0 +1,121 @@
+// Injected into music.apple.com's own world, where Apple's web player keeps
+// its MusicKit instance. It reports what plays to Orchard as console messages
+// prefixed "orchard-bridge:", and takes Orchard's commands through
+// window.__orchardCommand. It never changes the page itself.
+(function () {
+    "use strict";
+    if (window.__orchardBridge)
+        return;
+    window.__orchardBridge = true;
+
+    function send(type, data) {
+        console.info("orchard-bridge:" + JSON.stringify(Object.assign({ type: type }, data || {})));
+    }
+
+    // Whether this engine can decrypt Apple's tracks at all, said up front so
+    // the window can explain a silent player.
+    navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+        initDataTypes: ["cenc"],
+        audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }]
+    }]).then(function () { send("drm", { ok: true }); },
+             function (error) { send("drm", { ok: false, error: String(error) }); });
+
+    function artwork(item) {
+        var art = item.artwork || (item.attributes && item.attributes.artwork);
+        if (!art || !art.url)
+            return "";
+        return art.url.replace("{w}", "600").replace("{h}", "600").replace("{f}", "jpg");
+    }
+
+    function track(mk) {
+        var item = mk.nowPlayingItem;
+        if (!item) {
+            send("track", { id: "" });
+            return;
+        }
+        var attributes = item.attributes || {};
+        send("track", {
+            id: String(item.id || ""),
+            title: item.title || attributes.name || "",
+            artist: item.artistName || attributes.artistName || "",
+            album: item.albumName || attributes.albumName || "",
+            artwork: artwork(item),
+            duration: mk.currentPlaybackDuration || (attributes.durationInMillis || 0) / 1000
+        });
+    }
+
+    function state(mk, seeked) {
+        send("state", {
+            playing: !!mk.isPlaying,
+            position: mk.currentPlaybackTime || 0,
+            volume: typeof mk.volume === "number" ? mk.volume : 1,
+            seeked: !!seeked
+        });
+    }
+
+    var hooked = false;
+    function hook() {
+        if (hooked || !window.MusicKit || typeof MusicKit.getInstance !== "function")
+            return hooked;
+        var mk;
+        try { mk = MusicKit.getInstance(); } catch (e) { return false; }
+        if (!mk)
+            return false;
+        hooked = true;
+
+        var events = MusicKit.Events || {};
+        function on(name, handler) {
+            if (events[name])
+                mk.addEventListener(events[name], handler);
+        }
+        on("nowPlayingItemDidChange", function () { track(mk); state(mk); });
+        on("playbackDurationDidChange", function () { track(mk); });
+        on("playbackStateDidChange", function () { state(mk); });
+        on("playbackVolumeDidChange", function () { state(mk); });
+
+        // The time ticks several times a second. Orchard counts forward on its
+        // own, so only a jump (a seek in Apple's own scrubber) is worth a report.
+        var lastTime = 0, lastAt = performance.now();
+        on("playbackTimeDidChange", function () {
+            var time = mk.currentPlaybackTime || 0, now = performance.now();
+            var expected = lastTime + (mk.isPlaying ? (now - lastAt) / 1000 : 0);
+            if (Math.abs(time - expected) > 2)
+                state(mk, true);
+            lastTime = time;
+            lastAt = now;
+        });
+
+        window.__orchardCommand = function (name, value) {
+            try {
+                switch (name) {
+                case "play": mk.play(); break;
+                case "pause": mk.pause(); break;
+                case "stop": mk.stop(); break;
+                case "next": mk.skipToNextItem(); break;
+                case "previous": mk.skipToPreviousItem(); break;
+                case "seek": mk.seekToTime(value); break;
+                case "volume": mk.volume = value; break;
+                }
+            } catch (e) {
+                console.warn("Orchard: " + name + " failed: " + e);
+            }
+        };
+
+        track(mk);
+        state(mk);
+        return true;
+    }
+
+    // Apple's page loads and configures MusicKit after the document, so wait
+    // for it: on its own events, and a bounded retry in case they have already
+    // fired or are renamed.
+    if (!hook()) {
+        document.addEventListener("musickitloaded", hook);
+        document.addEventListener("musickitconfigured", hook);
+        var tries = 0;
+        var retry = setInterval(function () {
+            if (hook() || ++tries > 120)
+                clearInterval(retry);
+        }, 500);
+    }
+})();

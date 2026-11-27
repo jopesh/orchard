@@ -1,0 +1,117 @@
+#include "mpris.h"
+
+#include <QCryptographicHash>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDebug>
+
+namespace {
+
+const char *const service = "org.mpris.MediaPlayer2.orchard";
+const char *const path = "/org/mpris/MediaPlayer2";
+
+// An object path may hold only [A-Za-z0-9_], and Apple's ids can hold more
+// (library ids carry dots), so the id is hashed into one.
+QDBusObjectPath trackPath(const QString &id) {
+    if (id.isEmpty())
+        return QDBusObjectPath("/org/mpris/MediaPlayer2/TrackList/NoTrack");
+    return QDBusObjectPath(QStringLiteral("/org/orchard/track/t")
+                           + QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()));
+}
+
+} // namespace
+
+Mpris::Mpris(Player *player, QObject *parent) : QObject(parent), m_player(player) {
+    new MprisRoot(this);
+    auto *adaptor = new MprisPlayer(this);
+
+    connect(player, &Player::trackChanged, this, [this] {
+        propertiesChanged("org.mpris.MediaPlayer2.Player",
+                          {{"Metadata", metadata(*m_player)},
+                           {"CanSeek", m_player->hasTrack() && m_player->duration() > 0}});
+    });
+    connect(player, &Player::stateChanged, this, [this] {
+        const bool can = m_player->connected();
+        propertiesChanged("org.mpris.MediaPlayer2.Player", {{"PlaybackStatus", playbackStatus(*m_player)},
+                                                            {"Volume", m_player->volume()},
+                                                            {"CanGoNext", can},
+                                                            {"CanGoPrevious", can},
+                                                            {"CanPlay", can},
+                                                            {"CanPause", can}});
+    });
+    connect(player, &Player::seeked, adaptor, [adaptor](double seconds) { emit adaptor->Seeked(qlonglong(seconds * 1e6)); });
+}
+
+Mpris::~Mpris() {
+    if (m_registered) {
+        QDBusConnection::sessionBus().unregisterObject(path);
+        QDBusConnection::sessionBus().unregisterService(service);
+    }
+}
+
+bool Mpris::registerOnBus() {
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        qWarning() << "MPRIS: no session bus:" << bus.lastError().message();
+        return false;
+    }
+    if (!bus.registerObject(path, this, QDBusConnection::ExportAdaptors)) {
+        qWarning() << "MPRIS: couldn't export" << path;
+        return false;
+    }
+    // Another Orchard holds the name already; this one stays off the bus.
+    if (!bus.registerService(service)) {
+        qWarning() << "MPRIS:" << service << "is taken:" << bus.lastError().message();
+        bus.unregisterObject(path);
+        return false;
+    }
+    m_registered = true;
+    return true;
+}
+
+QVariantMap Mpris::metadata(const Player &player) {
+    QVariantMap map{{"mpris:trackid", QVariant::fromValue(trackPath(player.trackId()))}};
+    if (!player.hasTrack())
+        return map;
+    map["xesam:title"] = player.title();
+    if (!player.artist().isEmpty())
+        map["xesam:artist"] = QStringList{player.artist()};
+    if (!player.album().isEmpty())
+        map["xesam:album"] = player.album();
+    if (!player.artworkUrl().isEmpty())
+        map["mpris:artUrl"] = player.artworkUrl();
+    if (player.duration() > 0)
+        map["mpris:length"] = qlonglong(player.duration() * 1e6);
+    return map;
+}
+
+QString Mpris::playbackStatus(const Player &player) {
+    if (player.playing())
+        return "Playing";
+    return player.hasTrack() ? "Paused" : "Stopped";
+}
+
+void Mpris::propertiesChanged(const QString &interface, const QVariantMap &changed) {
+    if (!m_registered)
+        return;
+    QDBusMessage signal = QDBusMessage::createSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
+    signal << interface << changed << QStringList();
+    QDBusConnection::sessionBus().send(signal);
+}
+
+MprisRoot::MprisRoot(Mpris *parent) : QDBusAbstractAdaptor(parent), m_mpris(parent) {}
+
+void MprisRoot::Raise() { emit m_mpris->raiseRequested(); }
+void MprisRoot::Quit() { emit m_mpris->quitRequested(); }
+
+MprisPlayer::MprisPlayer(Mpris *parent) : QDBusAbstractAdaptor(parent), m_mpris(parent) {
+    // Properties are announced by Mpris's own PropertiesChanged signal.
+    setAutoRelaySignals(false);
+}
+
+void MprisPlayer::SetPosition(const QDBusObjectPath &trackId, qlonglong position) {
+    // The spec ignores a request for a track that is no longer playing.
+    if (trackId == trackPath(player()->trackId()))
+        player()->seekTo(position / 1e6);
+}

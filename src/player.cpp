@@ -1,0 +1,86 @@
+#include "player.h"
+
+#include <QJsonDocument>
+#include <QLoggingCategory>
+#include <QJsonObject>
+#include <QtMath>
+
+// QT_LOGGING_RULES="orchard.bridge.debug=true" shows what the page reports.
+Q_LOGGING_CATEGORY(bridgeLog, "orchard.bridge", QtWarningMsg)
+
+Player::Player(const QUrl &startUrl, const QString &widevinePath, QObject *parent)
+    : QObject(parent), m_startUrl(startUrl), m_widevinePath(widevinePath) {
+    m_positionClock.start();
+}
+
+double Player::position() const {
+    double seconds = m_position;
+    if (m_playing)
+        seconds += m_positionClock.elapsed() / 1000.0;
+    return m_duration > 0 ? qMin(seconds, m_duration) : seconds;
+}
+
+bool Player::handleConsoleMessage(const QString &message) {
+    if (!message.startsWith(QLatin1String(messagePrefix)))
+        return false;
+    const QJsonObject data = QJsonDocument::fromJson(message.mid(int(qstrlen(messagePrefix))).toUtf8()).object();
+    const QString type = data.value("type").toString();
+    qCDebug(bridgeLog).noquote() << message.mid(int(qstrlen(messagePrefix)));
+
+    if (type == "drm") {
+        const Drm drm = data.value("ok").toBool() ? Drm::Ready : Drm::Unavailable;
+        if (drm != m_drm) {
+            m_drm = drm;
+            emit drmChanged();
+        }
+    } else if (type == "track") {
+        m_trackId = data.value("id").toString();
+        m_title = data.value("title").toString();
+        m_artist = data.value("artist").toString();
+        m_album = data.value("album").toString();
+        m_artworkUrl = data.value("artwork").toString();
+        m_duration = qMax(0.0, data.value("duration").toDouble());
+        emit trackChanged();
+    } else if (type == "state") {
+        const double before = position();
+        m_connected = true;
+        m_playing = data.value("playing").toBool();
+        m_volume = qBound(0.0, data.value("volume").toDouble(m_volume), 1.0);
+        m_position = qMax(0.0, data.value("position").toDouble());
+        m_positionClock.restart();
+        emit stateChanged();
+        if (data.value("seeked").toBool() || qAbs(m_position - before) > 2)
+            emit seeked(m_position);
+    }
+    return true;
+}
+
+void Player::pageReset() {
+    m_connected = false;
+    m_playing = false;
+    m_trackId.clear();
+    m_title.clear();
+    m_artist.clear();
+    m_album.clear();
+    m_artworkUrl.clear();
+    m_duration = 0;
+    m_position = 0;
+    emit trackChanged();
+    emit stateChanged();
+}
+
+void Player::send(const QString &name, double value) {
+    // The bridge may not be there yet, or any more, so the call is guarded.
+    // Names are Orchard's own fixed words, never text from the page.
+    emit command(QString("window.__orchardCommand && window.__orchardCommand('%1', %2)")
+                     .arg(name, QString::number(qIsFinite(value) ? value : 0, 'g', 10)));
+}
+
+void Player::playPause() { send(m_playing ? "pause" : "play"); }
+void Player::play() { send("play"); }
+void Player::pause() { send("pause"); }
+void Player::stop() { send("stop"); }
+void Player::next() { send("next"); }
+void Player::previous() { send("previous"); }
+void Player::seekTo(double seconds) { send("seek", qMax(0.0, m_duration > 0 ? qMin(seconds, m_duration) : seconds)); }
+void Player::setVolume(double volume) { send("volume", qBound(0.0, volume, 1.0)); }

@@ -1,0 +1,26 @@
+import QtQuick
+import QtWebEngine
+
+// A window Apple's page opens itself, such as the Apple ID sign-in, sharing
+// Orchard's profile so what it signs in stays signed in.
+Window {
+    id: popup
+    property alias view: popupView
+    required property WebEngineProfile profile
+
+    width: 520
+    height: 680
+    visible: true
+    color: theme.background
+    title: popupView.title
+
+    WebEngineView {
+        id: popupView
+        anchors.fill: parent
+        profile: popup.profile
+        backgroundColor: theme.background
+        onWindowCloseRequested: popup.destroy()
+    }
+
+    onClosing: popup.destroy()
+}

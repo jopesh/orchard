@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="HeaderButton.qml">HeaderButton.qml</file>
+        <file alias="PopupWindow.qml">PopupWindow.qml</file>
+        <file alias="bridge.js">bridge.js</file>
+        <file alias="orchard.svg">../share/orchard.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>
