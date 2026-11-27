@@ -75,7 +75,20 @@
             if (events[name])
                 mk.addEventListener(events[name], handler);
         }
-        on("nowPlayingItemDidChange", function () { track(mk); state(mk); });
+        // Apple's web player streams AAC at 256 kbps or 64 kbps and may pick
+        // the lower one on its own; Orchard always asks for the higher. Asked
+        // again with each track, in case Apple lowered it in between.
+        function highQuality() {
+            var high = MusicKit.PlaybackBitrate && MusicKit.PlaybackBitrate.HIGH;
+            try {
+                if (high && mk.bitrate !== high)
+                    mk.bitrate = high;
+            } catch (e) {
+                console.warn("Orchard: can't set the bitrate: " + e);
+            }
+        }
+        highQuality();
+        on("nowPlayingItemDidChange", function () { highQuality(); track(mk); state(mk); });
         on("playbackDurationDidChange", function () { track(mk); });
         var lastTime = 0, lastAt = performance.now();
         on("playbackStateDidChange", function () {

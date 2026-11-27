@@ -7,6 +7,7 @@ Orchard is a Qt Quick take on what [Sidra](https://github.com/wimpysworld/sidra)
 ## How it works
 
 - **Playback**: Qt WebEngine plays Apple's encrypted tracks with a Widevine CDM borrowed from `~/.config/chromium/WidevineCdm` (Chrome's, Brave's, and Sidra's copies work too). Orchard takes the newest one it finds, and `ORCHARD_WIDEVINE_PATH` points it at another. If there is no CDM, or the engine can't use the one it found, a banner in the window says so.
+- **Audio quality**: Apple's web player streams AAC at 256 kbps or 64 kbps, and Orchard always asks for 256. Lossless and Dolby Atmos are only in Apple's own apps, so no web-based client can play them.
 - **Sign-in**: the web profile is persistent, so your Apple ID stays signed in after a restart. Two-factor codes work, and so do security keys: Qt WebEngine talks to the key, and Orchard shows its prompts (insert, touch, PIN, which account). Passkeys stored on the computer or a phone don't work in Orchard. The profile lives in `~/.local/share/orchard`.
 - **Now playing**: `src/bridge.js` runs inside Apple's page. It listens to MusicKit's events and reports them to Orchard. Orchard puts the current track in the window title and publishes it as `org.mpris.MediaPlayer2.orchard`.
 - **Theme**: Apple Music draws its colors from CSS variables, so `src/pagetheme.cpp` points them at the theme's palette: background, foreground, accent, `lighter_background`, `dark_background`, `muted`, and `selection`. Apple's sign-in box comes from another site and keeps Apple's own colors.
