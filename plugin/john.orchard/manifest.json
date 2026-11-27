@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "john.orchard",
+  "name": "Orchard",
+  "version": "0.1.0",
+  "author": "john",
+  "license": "MIT",
+  "description": "Tray icon for Orchard, the Apple Music client: shows what's playing, plays and skips, and brings back or quits Orchard after its window is closed.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Orchard",
+    "description": "Orchard's tray icon, shown while Orchard is running.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

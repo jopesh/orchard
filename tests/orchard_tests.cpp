@@ -695,8 +695,81 @@ private slots:
         QTRY_VERIFY(!key->property("visible").toBool());
         QCOMPARE(fake.lateReads, 0);
 
+        // Runs a script in the page and waits for its answer, as text.
+        auto *web = item(window->contentItem(), "web");
+        QVERIFY(web);
+        auto evaluate = [&](const QString &script) {
+            QObject answer;
+            answer.setObjectName("\x01pending");
+            QJSValue holder = engine.newQObject(&answer);
+            QQmlEngine::setObjectOwnership(&answer, QQmlEngine::CppOwnership);
+            const QJSValue callback =
+                engine.evaluate("(function (h) { return function (r) { h.objectName = String(r) } })").call({holder});
+            QMetaObject::invokeMethod(web, "runJavaScript", Q_ARG(QString, script), Q_ARG(QJSValue, callback));
+            if (!QTest::qWaitFor([&] { return answer.objectName() != "\x01pending"; }, 5000))
+                return QString("no answer");
+            return answer.objectName();
+        };
+        QTRY_VERIFY(!web->property("loading").toBool());
+        // Stands in for the bridge, so the page shows which command reached it,
+        // and marks the document, so a reload would show.
+        QCOMPARE(evaluate("window.__orchardCommand = function (name) { window.__orchardLast = name }; 'ready'"),
+                 QString("ready"));
+        QCOMPARE(evaluate("document.visibilityState"), QString("visible"));
+
+        // The window hands Qt's quit to the test rather than to the app.
+        disconnect(&engine, &QQmlEngine::quit, qApp, nullptr);
+        QSignalSpy quit(&engine, &QQmlEngine::quit);
+        Mpris mpris(&player);
+        mpris.setWindow(window);
+        auto *root = mpris.findChild<MprisRoot *>();
+        QVERIFY(root);
+
+        // The page has the keyboard, as it does when the user closes it.
+        web->forceActiveFocus();
+        QVERIFY(web->hasActiveFocus());
+        // Ctrl+W hides the window into the bar: no quit, the page lives on
+        // where it was, hidden, and still takes the player's commands.
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!window->isVisible());
+        QVERIFY(quit.isEmpty());
+        QTRY_COMPARE(evaluate("document.visibilityState"), QString("hidden"));
+        player.next();
+        QTRY_COMPARE(evaluate("String(window.__orchardLast)"), QString("next"));
+
+        // MPRIS's Raise, which a second launch sends too, brings it back on
+        // the same document.
+        root->Raise();
+        QTRY_VERIFY(window->isVisible());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_COMPARE(evaluate("document.visibilityState"), QString("visible"));
+        QCOMPARE(evaluate("String(window.__orchardLast)"), QString("next"));
+        QTRY_VERIFY(web->hasActiveFocus());
+
+        // The compositor's close (Super+W) hides it the same way.
+        QVERIFY(!window->close());
+        QVERIFY(!window->isVisible());
+        QVERIFY(quit.isEmpty());
+        root->Raise();
+        QTRY_VERIFY(window->isVisible());
+
+        // MPRIS's Quit and Ctrl+Q both quit.
+        root->Quit();
+        QCOMPARE(quit.size(), 1);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTest::keyClick(window, Qt::Key_Q, Qt::ControlModifier);
+        QCOMPARE(quit.size(), 2);
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+
+        // Qt quits by sending the application a Quit event, which closes every
+        // window and stops if one refuses. Once the window is quitting it lets
+        // the close through. This ends the test's event loops too, so it comes
+        // last, in the last test.
+        QEvent quitEvent(QEvent::Quit);
+        QCoreApplication::sendEvent(qApp, &quitEvent);
+        QVERIFY(quitEvent.isAccepted());
+        QVERIFY(!window->isVisible());
     }
 };
 

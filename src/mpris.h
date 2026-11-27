@@ -24,6 +24,12 @@ public:
 
     Player *player() const { return m_player; }
 
+    // Hands Raise and Quit to the window's present() and quit(). Closing the
+    // window only hides it, so Raise has to bring it back, and Quit has to say
+    // it is quitting, or the window refuses the close Qt sends on the way out
+    // and the app keeps running.
+    void setWindow(QObject *window);
+
     // The xesam/mpris metadata for what's playing.
     static QVariantMap metadata(const Player &player);
     static QString playbackStatus(const Player &player);

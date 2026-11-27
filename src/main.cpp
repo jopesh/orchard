@@ -61,6 +61,12 @@ int main(int argc, char *argv[]) {
 
     QQuickStyle::setStyle("Material");
 
+    // Closing the window hides it while the music plays on, so the app ends
+    // only on Ctrl+Q or MPRIS's Quit. Without this, closing Apple's sign-in
+    // window while the main one is hidden would leave no window visible, and
+    // Qt would quit in the middle of a song.
+    app.setQuitOnLastWindowClosed(false);
+
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
     Translator translator;
@@ -103,13 +109,7 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-    QObject::connect(&mpris, &Mpris::raiseRequested, window, [window] {
-        window->show();
-        window->raise();
-        window->requestActivate();
-    });
-    QObject::connect(&mpris, &Mpris::quitRequested, &app, &QCoreApplication::quit);
+    mpris.setWindow(engine.rootObjects().constFirst());
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,
@@ -134,9 +134,12 @@ int main(int argc, char *argv[]) {
         }
         const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS") ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS") : 1500;
         QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, shot] {
-            if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
+            QObject *root = engine.rootObjects().constFirst();
+            if (auto *window = qobject_cast<QQuickWindow *>(root))
                 window->grabWindow().save(shot);
-            QCoreApplication::quit();
+            // Through the window's quit(), since a plain quit is refused by
+            // the window, which only hides when it is closed.
+            QMetaObject::invokeMethod(root, "quit");
         });
     }
 

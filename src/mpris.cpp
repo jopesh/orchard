@@ -70,6 +70,11 @@ bool Mpris::registerOnBus() {
     return true;
 }
 
+void Mpris::setWindow(QObject *window) {
+    connect(this, &Mpris::raiseRequested, window, [window] { QMetaObject::invokeMethod(window, "present"); });
+    connect(this, &Mpris::quitRequested, window, [window] { QMetaObject::invokeMethod(window, "quit"); });
+}
+
 QVariantMap Mpris::metadata(const Player &player) {
     QVariantMap map{{"mpris:trackid", QVariant::fromValue(trackPath(player.trackId()))}};
     if (!player.hasTrack())

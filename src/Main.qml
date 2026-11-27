@@ -25,7 +25,7 @@ ApplicationWindow {
     // Apple Music is typed into (search), so no shortcut takes a bare key.
     Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+P"; onActivated: player.playPause() }
     Shortcut { sequence: "Ctrl+."; onActivated: player.next() }
@@ -37,6 +37,32 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+="; onActivated: web.zoomFactor = Math.min(3, web.zoomFactor + 0.1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: web.zoomFactor = Math.max(0.5, web.zoomFactor - 0.1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: web.zoomFactor = 1 }
+
+    // Closing the window (Ctrl+W, or the compositor's close) only hides it, so
+    // the music plays on and the page stays where it was. The bar's Orchard
+    // widget, or launching Orchard again, brings it back through MPRIS's Raise,
+    // which calls present(). Only quit() lets the close through, because Qt
+    // closes every window on the way out and a refused close stops the quit.
+    property bool quitting: false
+
+    onClosing: close => {
+        if (!win.quitting) {
+            close.accepted = false
+            win.hide()
+        }
+    }
+
+    function present() {
+        win.show()
+        win.raise()
+        win.requestActivate()
+    }
+
+    // Ctrl+Q and MPRIS's Quit.
+    function quit() {
+        quitting = true
+        Qt.quit()
+    }
 
     function reload() {
         loadError = ""
@@ -190,6 +216,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 backgroundColor: theme.background
+                // Qt WebEngine tells Chromium the page is hidden only when the
+                // view is, not when its window is, so a window hidden into the
+                // bar would go on drawing a page nobody sees. Hidden, Chromium
+                // stops drawing it, as for a background tab: the music plays on,
+                // and scripts, the player's commands among them, still run.
+                visible: win.visible
 
                 // Apple's sign-in runs in a frame of its own, so the passkey
                 // answer goes into every frame.
@@ -294,7 +326,8 @@ ApplicationWindow {
                     { keys: "Ctrl+R / F5", action: qsTr("Reload") },
                     { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
                     { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
-                    { keys: "Ctrl+Q / Ctrl+W", action: qsTr("Quit") }
+                    { keys: "Ctrl+W", action: qsTr("Hide to the bar") },
+                    { keys: "Ctrl+Q", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
                     required property var modelData

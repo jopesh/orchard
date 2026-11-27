@@ -11,7 +11,9 @@ Orchard is a Qt Quick take on what [Sidra](https://github.com/wimpysworld/sidra)
 - **Sign-in**: the web profile is persistent, so your Apple ID stays signed in after a restart. Two-factor codes work, and so do security keys: Qt WebEngine talks to the key, and Orchard shows its prompts (insert, touch, PIN, which account). Passkeys stored on the computer or a phone don't work in Orchard. The profile lives in `~/.local/share/orchard`.
 - **Now playing**: `src/bridge.js` runs inside Apple's page. It listens to MusicKit's events and reports them to Orchard. Orchard puts the current track in the window title and publishes it as `org.mpris.MediaPlayer2.orchard`.
 - **Theme**: Apple Music draws its colors from CSS variables, so `src/pagetheme.cpp` points them at the theme's palette: background, foreground, accent, `lighter_background`, `dark_background`, `muted`, and `selection`. Apple's sign-in box comes from another site and keeps Apple's own colors.
-- Launching Orchard a second time raises the window that is already open.
+- **Closing into the bar**: closing the window (Ctrl+W, or Super+W) only hides it, and the music plays on. While it's hidden, Chromium stops drawing the page, but the page keeps running, so the media keys and the bar still control it. Ctrl+Q quits.
+- **The bar**: the bar widget in `plugin/` shows Orchard while it runs and reopens the window, all over MPRIS.
+- Launching Orchard a second time raises the window that is already open, hidden or not.
 
 ## Shortcuts
 
@@ -26,7 +28,8 @@ Apple Music's search takes typing, so every shortcut uses a modifier.
 | Ctrl+R, F5 | Reload |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in, out, and reset |
 | F1, Ctrl+? | Show the shortcuts |
-| Ctrl+W, Ctrl+Q | Quit |
+| Ctrl+W | Hide to the bar (the music plays on) |
+| Ctrl+Q | Quit |
 
 ## Build
 
