@@ -1,0 +1,116 @@
+#include "pagetheme.h"
+
+#include <QColor>
+#include <QJsonDocument>
+#include <QJsonValue>
+#include <QStringList>
+
+#include "theme.h"
+
+namespace {
+
+QString rgb(const QColor &c) { return QStringLiteral("%1,%2,%3").arg(c.red()).arg(c.green()).arg(c.blue()); }
+QString hex(const QColor &c) { return c.name(QColor::HexRgb); }
+QString alpha(const QColor &c, double a) { return QStringLiteral("rgba(%1,%2)").arg(rgb(c), QString::number(a)); }
+
+QColor mix(const QColor &a, const QColor &b, double t) {
+    return QColor::fromRgbF(float(a.redF() + (b.redF() - a.redF()) * t), float(a.greenF() + (b.greenF() - a.greenF()) * t),
+                            float(a.blueF() + (b.blueF() - a.blueF()) * t));
+}
+
+} // namespace
+
+PageTheme::PageTheme(Theme *theme, QObject *parent) : QObject(parent), m_theme(theme) {
+    connect(theme, &Theme::changed, this, &PageTheme::changed);
+}
+
+QString PageTheme::css(const Theme &theme) {
+    const QVariantMap colors = theme.colors();
+    // A theme names only some of these; the rest come from its two base colors.
+    auto pick = [&colors](const char *key, const QColor &fallback) {
+        const QColor c = colors.value(key).value<QColor>();
+        return c.isValid() ? c : fallback;
+    };
+    const QColor bg = theme.background(), fg = theme.foreground(), accent = theme.accent();
+    const QColor surface = pick("lighter_background", mix(bg, fg, 0.06));
+    const QColor sidebar = pick("dark_background", mix(bg, theme.light() ? fg : QColor("black"), 0.04));
+    const QColor muted = pick("muted", mix(fg, bg, 0.4));
+    const QColor selection = pick("selection", mix(bg, accent, 0.3));
+
+    const QList<std::pair<QString, QString>> vars{
+        {"pageBG", hex(bg)}, {"pageBG-rgb", rgb(bg)},
+        {"pageBG-light", hex(bg)}, {"pageBG-light-rgb", rgb(bg)},
+        {"pageBG-dark", hex(bg)}, {"pageBG-dark-rgb", rgb(bg)},
+        {"footerBg", hex(bg)}, {"mobileNavigationBG", hex(bg)}, {"lyricsBg", hex(bg)},
+
+        {"systemPrimary", hex(fg)}, {"systemPrimary-vibrant", hex(fg)},
+        {"systemSecondary", hex(muted)}, {"systemSecondary-vibrant", hex(muted)},
+        {"systemTertiary", alpha(fg, 0.45)}, {"systemTertiary-vibrant", alpha(fg, 0.45)},
+        {"systemQuaternary", alpha(fg, 0.12)}, {"systemQuaternary-vibrant", hex(surface)},
+        {"systemQuinary", alpha(fg, 0.05)}, {"systemQuinary-vibrant", hex(surface)},
+
+        // Apple Music's pink becomes the theme's accent.
+        {"keyColor", hex(accent)}, {"musicKeyColor", hex(accent)}, {"keyAccentColor", hex(accent)},
+        {"systemPink", hex(accent)}, {"systemPink-vibrant", hex(accent)},
+        {"systemLink", hex(accent)}, {"systemLink-vibrant", hex(accent)},
+        {"sk-focus-color", alpha(accent, 0.6)}, {"keyColor-focus-color", alpha(accent, 0.6)},
+        {"button-pill-background-color", hex(accent)}, {"button-pill-color", hex(accent)},
+        // Apple's black "key" panels (the Sign In pill, the offer banners)
+        // become raised surfaces, with buttons in the accent on them.
+        {"keyColorBG", hex(surface)}, {"bannerDarkGray", hex(surface)},
+        {"buttonBackgroundColor", hex(accent)}, {"buttonTextColor", hex(theme.accentForeground())},
+
+        {"navSidebarBG", hex(sidebar)}, {"navSidebarSelectedState", hex(selection)},
+        {"labelDivider", alpha(fg, 0.12)}, {"labelDivider-vibrant", alpha(fg, 0.1)}, {"vibrantDivider", alpha(fg, 0.12)},
+        {"keyline-border-style", ".5px solid " + alpha(fg, 0.15)}, {"searchBarBorderColor", alpha(fg, 0.15)},
+        {"searchBoxIconFill", hex(muted)},
+
+        // The glass panels (the player, headers, menus) take the raised surface.
+        {"playerBackground", alpha(surface, 0.94)}, {"playerBackgroundFallback", hex(surface)},
+        {"miniPlayerBackground", alpha(surface, 0.94)}, {"fallbackMaterialBG", hex(surface)},
+        {"glassMaterialBackground", alpha(surface, 0.9)},
+        {"systemHeaderMaterialSover", alpha(bg, 0.9)}, {"systemToolbarTitlebarMaterialSover", alpha(bg, 0.9)},
+        {"systemStandardUltrathinMaterialSover", alpha(surface, 0.6)},
+        {"systemStandardThinMaterialSover", alpha(surface, 0.75)},
+        {"systemStandardMediumMaterialSover", alpha(surface, 0.85)},
+        {"systemStandardThickMaterialSover", alpha(surface, 0.92)},
+        {"systemStandardUltrathickMaterialSover", alpha(surface, 0.96)},
+        {"systemGroupedBackgroundSecondary", hex(surface)}, {"opaqueShelfBG", hex(surface)},
+        {"genericJoeColor", hex(surface)}, {"modalCloseButtonBGColor", hex(surface)},
+        {"shelfBG", alpha(fg, 0.04)}, {"cardHoverColor", alpha(fg, 0.15)},
+        {"tracklistAltRowColor", alpha(fg, 0.025)}, {"tracklistHoverColor", alpha(fg, 0.07)},
+        {"contextMenuTextColor", hex(fg)}, {"contextMenuBorderColor", alpha(fg, 0.15)},
+        {"segmentedControlBG", alpha(fg, 0.08)}, {"segmentedControlSelectedBG", hex(surface)},
+        {"segmentedControlSelectedText", hex(fg)},
+    };
+
+    QStringList lines;
+    for (const auto &[name, value] : vars)
+        lines << QStringLiteral("--%1:%2!important;").arg(name, value);
+    // Apple sets these on the root, and again under its dark-mode query, so
+    // a doubled :root outranks both.
+    return QStringLiteral(":root:root{color-scheme:%1;%2}"
+                          "html,body{background:%3!important;color:%4}"
+                          "::selection{background:%5}"
+                          "*{scrollbar-color:%6 transparent}")
+        .arg(theme.light() ? "light" : "dark", lines.join(QString()), hex(bg), hex(fg), hex(selection),
+             alpha(muted, 0.5));
+}
+
+QString PageTheme::script() const {
+    // Only Apple Music's own page; the CSS travels as a JSON string, so
+    // nothing in it is read as script.
+    return QStringLiteral(
+               "(function(css){"
+               "if(location.hostname!=='music.apple.com')return;"
+               "var s=document.getElementById('orchard-theme');"
+               "if(!s){s=document.createElement('style');s.id='orchard-theme';}"
+               "s.textContent=css;"
+               // Kept last in the document, so it follows whatever Apple adds.
+               "var put=function(){var p=document.head||document.documentElement;"
+               "if(s.parentNode!==p||s.nextSibling)p.appendChild(s);};put();"
+               "if(!window.__orchardThemeKept){window.__orchardThemeKept=true;"
+               "document.addEventListener('DOMContentLoaded',put);}"
+               "})(%1);")
+        .arg(QString::fromUtf8(QJsonDocument::fromVariant(QVariantList{css(*m_theme)}).toJson(QJsonDocument::Compact).chopped(1).mid(1)));
+}

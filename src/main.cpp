@@ -20,6 +20,7 @@
 
 #include "mpris.h"
 #include "player.h"
+#include "pagetheme.h"
 #include "theme.h"
 #include "translator.h"
 #include "widevine.h"
@@ -90,7 +91,9 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
+    PageTheme pageTheme(&theme);
     engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
     engine.rootContext()->setContextProperty("player", &player);
     // A look at the window opens no persistent profile, so it never touches
     // the one a running Orchard holds.

@@ -1,6 +1,6 @@
 # Orchard
 
-Apple Music on the Omarchy desktop. Orchard opens music.apple.com in its own window and plays full tracks through the Widevine module that Chromium has already downloaded. Your media keys, the bar, and the lock screen control it over MPRIS. The window follows the Omarchy theme and language as they change.
+Apple Music on the Omarchy desktop. Orchard opens music.apple.com in its own window and plays full tracks through the Widevine module that Chromium has already downloaded. Your media keys, the bar, and the lock screen control it over MPRIS. Orchard paints Apple's page in the current Omarchy theme's colors and follows theme and language changes as they happen. There is no browser toolbar: Apple's own player shows what's playing, and the keyboard does the rest.
 
 Orchard is a Qt Quick take on what [Sidra](https://github.com/wimpysworld/sidra) does with Electron: Apple keeps the interface current, and Orchard stays out of the way.
 
@@ -8,7 +8,8 @@ Orchard is a Qt Quick take on what [Sidra](https://github.com/wimpysworld/sidra)
 
 - **Playback**: Qt WebEngine plays Apple's encrypted tracks with a Widevine CDM borrowed from `~/.config/chromium/WidevineCdm` (Chrome's, Brave's, and Sidra's copies work too). Orchard takes the newest one it finds, and `ORCHARD_WIDEVINE_PATH` points it at another. If there is no CDM, or the engine can't use the one it found, a banner in the window says so.
 - **Sign-in**: the web profile is persistent, so your Apple ID stays signed in after a restart. The profile lives in `~/.local/share/orchard`.
-- **Now playing**: `src/bridge.js` runs inside Apple's page. It listens to MusicKit's events and reports them to Orchard. Orchard shows the current track in the header and publishes it as `org.mpris.MediaPlayer2.orchard`.
+- **Now playing**: `src/bridge.js` runs inside Apple's page. It listens to MusicKit's events and reports them to Orchard. Orchard puts the current track in the window title and publishes it as `org.mpris.MediaPlayer2.orchard`.
+- **Theme**: Apple Music draws its colors from CSS variables, so `src/pagetheme.cpp` points them at the theme's palette: background, foreground, accent, `lighter_background`, `dark_background`, `muted`, and `selection`. Apple's sign-in box comes from another site and keeps Apple's own colors.
 - Launching Orchard a second time raises the window that is already open.
 
 ## Shortcuts

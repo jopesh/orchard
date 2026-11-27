@@ -77,6 +77,13 @@ ApplicationWindow {
         }
     }
 
+    // A theme switch restyles the page that is open; new pages get the
+    // script as they are created.
+    Connections {
+        target: pageTheme
+        function onScriptChanged() { web.runJavaScript(pageTheme.script, WebEngineScript.ApplicationWorld) }
+    }
+
     Connections {
         target: player
         function onCommand(script) { web.runJavaScript(script) }
@@ -118,81 +125,12 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // The header: page navigation on one side, what's playing on the other.
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                color: theme.colors.lighter_background || theme.background
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 6
-                    anchors.rightMargin: 6
-                    spacing: 2
-
-                    HeaderButton {
-                        objectName: "back"
-                        glyph: win.rightToLeft ? "›" : "‹"
-                        hint: qsTr("Back")
-                        enabled: web.canGoBack
-                        onClicked: web.goBack()
-                    }
-                    HeaderButton {
-                        objectName: "forward"
-                        glyph: win.rightToLeft ? "‹" : "›"
-                        hint: qsTr("Forward")
-                        enabled: web.canGoForward
-                        onClicked: web.goForward()
-                    }
-                    HeaderButton {
-                        objectName: "reload"
-                        glyph: "↻"
-                        hint: qsTr("Reload")
-                        onClicked: win.reload()
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Image {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 28
-                        visible: player.hasTrack && player.artworkUrl !== ""
-                        source: player.artworkUrl
-                        sourceSize: Qt.size(56, 56)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                    }
-                    Label {
-                        objectName: "nowPlaying"
-                        Layout.maximumWidth: win.width * 0.45
-                        visible: player.hasTrack
-                        text: player.artist === "" ? player.title : qsTr("%1 by %2").arg(player.title, player.artist)
-                        elide: Text.ElideRight
-                        // Text from the page, never markup.
-                        textFormat: Text.PlainText
-                        color: theme.foreground
-                    }
-                    HeaderButton {
-                        objectName: "playPause"
-                        visible: player.hasTrack
-                        glyph: player.playing ? "⏸" : "▶"
-                        hint: player.playing ? qsTr("Pause") : qsTr("Play")
-                        onClicked: player.playPause()
-                    }
-                    HeaderButton {
-                        objectName: "helpButton"
-                        glyph: "?"
-                        hint: qsTr("Shortcuts")
-                        onClicked: help.open()
-                    }
-                }
-            }
-
-            // Thin progress while a page loads.
+            // No header: Apple's own player shows what's playing, and the
+            // keyboard does the rest. A hairline in the accent shows loading.
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 2
-                color: "transparent"
+                color: theme.background
                 Rectangle {
                     height: parent.height
                     width: parent.width * web.loadProgress / 100
@@ -256,6 +194,12 @@ ApplicationWindow {
                 // Apple's sign-in runs in a frame of its own, so the passkey
                 // answer goes into every frame.
                 userScripts.collection: [{
+                    name: "orchard-theme",
+                    sourceCode: pageTheme.script,
+                    injectionPoint: WebEngineScript.DocumentCreation,
+                    worldId: WebEngineScript.ApplicationWorld,
+                    runsOnSubFrames: false
+                }, {
                     name: "orchard-passkeys",
                     sourceUrl: Qt.resolvedUrl("qrc:/passkeys.js"),
                     injectionPoint: WebEngineScript.DocumentCreation,

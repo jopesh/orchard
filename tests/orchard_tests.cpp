@@ -19,6 +19,7 @@
 
 #include "mpris.h"
 #include "player.h"
+#include "pagetheme.h"
 #include "theme.h"
 #include "translator.h"
 #include "widevine.h"
@@ -506,6 +507,30 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void pageThemeUsesThePalette() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                         "accent = \"#112233\"\n"
+                                                         "background = \"#fafafa\"\n"
+                                                         "foreground = \"#202020\"\n"
+                                                         "selection = \"#ccddee\"\n"));
+        Theme theme(dir.path());
+        PageTheme page(&theme);
+        const QString css = PageTheme::css(theme);
+        QVERIFY(css.contains("color-scheme:light"));
+        QVERIFY(css.contains("--pageBG:#fafafa!important"));
+        QVERIFY(css.contains("--pageBG-rgb:250,250,250!important"));
+        QVERIFY(css.contains("--systemPrimary:#202020!important"));
+        QVERIFY(css.contains("--keyColor:#112233!important"));
+        QVERIFY(css.contains("--navSidebarSelectedState:#ccddee!important"));
+        // A key the theme leaves out is derived, never left empty.
+        QVERIFY(!css.contains(":!important"));
+        // The CSS reaches the page as a string literal, not as code.
+        QVERIFY(page.script().contains("music.apple.com"));
+        QVERIFY(page.script().endsWith("\");"));
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -523,7 +548,9 @@ private slots:
         });
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
+        PageTheme pageTheme(&theme);
         engine.rootContext()->setContextProperty("player", &player);
+        engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
         engine.rootContext()->setContextProperty("privateProfile", true);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
@@ -542,12 +569,9 @@ private slots:
         player.handleConsoleMessage(bridge({{"type", "drm"}, {"ok", true}}));
         QTRY_VERIFY(!banner->isVisible());
 
-        // Nothing plays yet, so the header shows no track.
-        auto *nowPlaying = item(window->contentItem(), "nowPlaying");
-        QVERIFY(nowPlaying && !nowPlaying->isVisible());
+        // The title says what plays, for the window switcher.
+        QCOMPARE(window->title(), QString("Orchard"));
         player.handleConsoleMessage(bridge({{"type", "track"}, {"id", "1"}, {"title", "Song"}, {"artist", "Band"}}));
-        QVERIFY(nowPlaying->isVisible());
-        QCOMPARE(nowPlaying->property("text").toString(), QString("Song by Band"));
         QCOMPARE(window->title(), QString("Song by Band"));
 
         // The transport shortcuts reach the page as commands.
