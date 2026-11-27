@@ -15,11 +15,16 @@ Popup {
     // The WebEngineWebAuthUxRequest being answered; tests hand in a fake.
     property var request: null
     property bool rightToLeft: false
-    readonly property int state: request ? request.state : -1
-    // What the key wants for its PIN. Qt reads it once per state but never
-    // announces a new one, so a binding would keep the empty answer from
-    // before the key asked (reason Set, "choose a new PIN"); it is re-read on
-    // every state change instead.
+    // What the request says, copied in follow() on every state change and
+    // never bound to it. Qt deletes what answers these the moment the request
+    // ends, before it announces the end, so a binding that reads the request
+    // then crashes the app. The PIN request also changes without a signal, so
+    // a binding would keep the empty one from before the key asked (reason
+    // Set, "choose a new PIN").
+    property int state: -1
+    property string site: ""
+    property var userNames: []
+    property int failureReason: -1
     property var pin: null
 
     readonly property bool collectingPin: state === WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin
@@ -37,16 +42,20 @@ Popup {
 
     // Opens for a state that needs the user, closes once the request is over.
     function follow() {
-        if (!request || state === WebEngineWebAuthUxRequest.WebAuthUxState.Completed
-            || state === WebEngineWebAuthUxRequest.WebAuthUxState.Cancelled) {
-            request = null
-            pin = null
+        const now = request ? request.state : -1
+        if (now === -1 || now === WebEngineWebAuthUxRequest.WebAuthUxState.Completed
+            || now === WebEngineWebAuthUxRequest.WebAuthUxState.Cancelled) {
+            forget()
             close()
             return
         }
         const asked = request.pinRequest
         pin = asked ? { reason: asked.reason, error: asked.error,
                         remainingAttempts: asked.remainingAttempts, minPinLength: asked.minPinLength } : null
+        site = request.relyingPartyId
+        userNames = now === WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount ? request.userNames : []
+        failureReason = now === WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed ? request.requestFailureReason : -1
+        state = now
         open()
         if (collectingPin)
             pinField.forceActiveFocus()
@@ -63,10 +72,17 @@ Popup {
 
     // Closing by Escape or a click outside declines the request, the answer
     // that gives nothing away.
+    function forget() {
+        request = null
+        state = -1
+        pin = null
+        userNames = []
+        failureReason = -1
+    }
+
     function dismiss() {
         const pending = request
-        request = null
-        pin = null
+        forget()
         close()
         if (pending)
             pending.cancel()
@@ -109,7 +125,6 @@ Popup {
     }
 
     readonly property string message: {
-        const site = request ? request.relyingPartyId : ""
         switch (state) {
         case WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount:
             return qsTr("Your key holds more than one account for %1.").arg(site)
@@ -118,7 +133,7 @@ Popup {
         case WebEngineWebAuthUxRequest.WebAuthUxState.FinishTokenCollection:
             return qsTr("Touch your key to sign in to %1.").arg(site)
         case WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed:
-            return failureText(request.requestFailureReason)
+            return failureText(failureReason)
         default:
             return qsTr("Plug in your security key and touch it to sign in to %1.").arg(site)
         }
@@ -199,7 +214,7 @@ Popup {
 
         // A key holding several accounts for the site: one button each.
         Repeater {
-            model: dialog.choosing ? dialog.request.userNames : []
+            model: dialog.userNames
             delegate: Button {
                 required property string modelData
                 Layout.fillWidth: true
