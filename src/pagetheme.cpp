@@ -103,14 +103,27 @@ QString PageTheme::script() const {
     return QStringLiteral(
                "(function(css){"
                "if(location.hostname!=='music.apple.com')return;"
-               "var s=document.getElementById('orchard-theme');"
-               "if(!s){s=document.createElement('style');s.id='orchard-theme';}"
+               // One sheet per document, kept on the window, so a theme switch
+               // updates the very sheet the watcher below puts back.
+               "var s=window.__orchardThemeSheet;"
+               "if(!s){s=window.__orchardThemeSheet=document.createElement('style');s.id='orchard-theme';}"
                "s.textContent=css;"
-               // Kept last in the document, so it follows whatever Apple adds.
+               // The doubled :root and !important win wherever the sheet sits,
+               // so it only has to be in before the first paint. At document
+               // creation there is no <html> yet: it goes in the moment the
+               // parser makes one, before anything is drawn.
                "var put=function(){var p=document.head||document.documentElement;"
-               "if(s.parentNode!==p||s.nextSibling)p.appendChild(s);};put();"
+               "if(p&&!s.isConnected)p.appendChild(s);};"
+               // Apple's page rebuilds its <head> as it starts, dropping what
+               // it didn't put there itself, so the sheet goes back in each
+               // time. Only <html> and <head> are watched, never the page.
                "if(!window.__orchardThemeKept){window.__orchardThemeKept=true;"
-               "document.addEventListener('DOMContentLoaded',put);}"
+               "var watched=[];"
+               "var keep=new MutationObserver(function(){put();watch();});"
+               "var watch=function(){[document,document.documentElement,document.head].forEach(function(n){"
+               "if(n&&watched.indexOf(n)<0){watched.push(n);keep.observe(n,{childList:true});}});};"
+               "watch();}"
+               "put();"
                "})(%1);")
         .arg(QString::fromUtf8(QJsonDocument::fromVariant(QVariantList{css(*m_theme)}).toJson(QJsonDocument::Compact).chopped(1).mid(1)));
 }

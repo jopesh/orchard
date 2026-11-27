@@ -528,6 +528,8 @@ private slots:
         QVERIFY(!css.contains(":!important"));
         // The CSS reaches the page as a string literal, not as code.
         QVERIFY(page.script().contains("music.apple.com"));
+        // It goes in before the page has an <html>, and back when Apple drops it.
+        QVERIFY(page.script().contains("MutationObserver"));
         QVERIFY(page.script().endsWith("\");"));
     }
 
