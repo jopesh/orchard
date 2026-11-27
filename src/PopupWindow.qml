@@ -35,6 +35,7 @@ Window {
 
     SecurityKeyDialog {
         id: securityKey
+        rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     }
 
     onClosing: popup.destroy()

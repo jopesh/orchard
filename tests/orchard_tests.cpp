@@ -581,6 +581,17 @@ private slots:
         // It goes in before the page has an <html>, and back when Apple drops it.
         QVERIFY(page.script().contains("MutationObserver"));
         QVERIFY(page.script().endsWith("\");"));
+
+        // A theme with only its base colors: selection and muted come from
+        // them, not from the dark fallback palette or the background.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n"
+                                                         "background = \"#fafafa\"\n"
+                                                         "foreground = \"#202020\"\n"));
+        Theme sparse(dir.path());
+        const QString derived = PageTheme::css(sparse);
+        QVERIFY(!derived.contains("--navSidebarSelectedState:#fafafa"));
+        QVERIFY(!derived.contains("#3a3a40"));
+        QVERIFY(!derived.contains("#5c5c66"));
     }
 
     void windowLoadsAndAnswersTheKeyboard() {
@@ -663,6 +674,12 @@ private slots:
         QCOMPARE(key->property("pinError").toString(), QString("Wrong PIN. 7 attempts left."));
         if (const QByteArray shot = qgetenv("ORCHARD_TEST_SHOT"); !shot.isEmpty())
             window->grabWindow().save(QString::fromLocal8Bit(shot));
+
+        // A half-typed PIN and the wrong-PIN line go once the key moves on.
+        QTest::keyClick(window, '9');
+        fake.setState(3);
+        QCOMPARE(key->property("pinError").toString(), QString());
+        QCOMPARE(window->findChild<QObject *>("securityKeyPin")->property("text").toString(), QString());
 
         // A failure says why; Escape declines and closes.
         fake.failureReason = 1;

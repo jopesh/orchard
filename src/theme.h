@@ -41,6 +41,10 @@ public:
     };
     static Palette readThemeColors(const QString &path);
 
+    // Whether the theme itself names this color, rather than leaving it to
+    // the fallback palette that colors() fills in.
+    bool has(const QString &key) const { return m_colors.contains(key); }
+
 signals:
     void changed();
 

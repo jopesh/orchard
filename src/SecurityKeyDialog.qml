@@ -34,9 +34,11 @@ Popup {
     readonly property bool failed: state === WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed
 
     function show(next) {
+        // A new request replaces one still waiting, which is declined rather
+        // than left without anything on screen to answer it.
+        if (request && request !== next)
+            request.cancel()
         request = next
-        pinField.text = ""
-        confirmField.text = ""
         follow()
     }
 
@@ -49,12 +51,19 @@ Popup {
             close()
             return
         }
-        const asked = request.pinRequest
+        // The last PIN request outlives the step that asked for it, so outside
+        // that step it would leave "Wrong PIN" under "Touch your key".
+        const asked = now === WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin ? request.pinRequest : null
         pin = asked ? { reason: asked.reason, error: asked.error,
                         remainingAttempts: asked.remainingAttempts, minPinLength: asked.minPinLength } : null
         site = request.relyingPartyId
         userNames = now === WebEngineWebAuthUxRequest.WebAuthUxState.SelectAccount ? request.userNames : []
         failureReason = now === WebEngineWebAuthUxRequest.WebAuthUxState.RequestFailed ? request.requestFailureReason : -1
+        // A PIN half typed before a timeout isn't kept for the next try.
+        if (now !== WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin) {
+            pinField.text = ""
+            confirmField.text = ""
+        }
         state = now
         open()
         if (collectingPin)
@@ -67,19 +76,22 @@ Popup {
         const text = pinField.text
         pinField.text = ""
         confirmField.text = ""
-        request.setPin(text)
+        if (request)
+            request.setPin(text)
     }
 
-    // Closing by Escape or a click outside declines the request, the answer
-    // that gives nothing away.
     function forget() {
         request = null
+        pinField.text = ""
+        confirmField.text = ""
         state = -1
         pin = null
         userNames = []
         failureReason = -1
     }
 
+    // Closing by Escape or a click outside declines the request, the answer
+    // that gives nothing away.
     function dismiss() {
         const pending = request
         forget()
@@ -221,7 +233,7 @@ Popup {
                 text: modelData
                 flat: true
                 Material.roundedScale: theme.radius
-                onClicked: dialog.request.setSelectedAccount(modelData)
+                onClicked: if (dialog.request) dialog.request.setSelectedAccount(modelData)
             }
         }
 
@@ -278,7 +290,7 @@ Popup {
                 highlighted: true
                 Material.roundedScale: theme.radius
                 Material.foreground: theme.accentForeground
-                onClicked: dialog.request.retry()
+                onClicked: if (dialog.request) dialog.request.retry()
             }
             Button {
                 objectName: "securityKeySubmit"

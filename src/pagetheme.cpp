@@ -26,12 +26,15 @@ PageTheme::PageTheme(Theme *theme, QObject *parent) : QObject(parent), m_theme(t
 
 QString PageTheme::css(const Theme &theme) {
     const QVariantMap colors = theme.colors();
-    // A theme names only some of these; the rest come from its two base colors.
-    auto pick = [&colors](const char *key, const QColor &fallback) {
-        const QColor c = colors.value(key).value<QColor>();
-        return c.isValid() ? c : fallback;
-    };
     const QColor bg = theme.background(), fg = theme.foreground(), accent = theme.accent();
+    // A theme names only some of these; the rest come from its two base
+    // colors, not from the dark fallback palette colors() fills in. One that
+    // is just the background (the last alias for selection) counts as unnamed,
+    // or the selected row and selected text vanish into the page.
+    auto pick = [&](const char *key, const QColor &fallback) {
+        const QColor c = colors.value(key).value<QColor>();
+        return theme.has(key) && c.isValid() && c != bg ? c : fallback;
+    };
     const QColor surface = pick("lighter_background", mix(bg, fg, 0.06));
     const QColor sidebar = pick("dark_background", mix(bg, theme.light() ? fg : QColor("black"), 0.04));
     const QColor muted = pick("muted", mix(fg, bg, 0.4));
