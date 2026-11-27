@@ -23,6 +23,13 @@ Window {
         onWindowCloseRequested: popup.destroy()
         onNewWindowRequested: request => popup.newWindow(request)
         onPermissionRequested: permission => permission.deny()
+        userScripts.collection: [{
+            name: "orchard-passkeys",
+            sourceUrl: Qt.resolvedUrl("qrc:/passkeys.js"),
+            injectionPoint: WebEngineScript.DocumentCreation,
+            worldId: WebEngineScript.MainWorld,
+            runsOnSubFrames: true
+        }]
     }
 
     onClosing: popup.destroy()

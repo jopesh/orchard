@@ -253,7 +253,15 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 backgroundColor: theme.background
 
+                // Apple's sign-in runs in a frame of its own, so the passkey
+                // answer goes into every frame.
                 userScripts.collection: [{
+                    name: "orchard-passkeys",
+                    sourceUrl: Qt.resolvedUrl("qrc:/passkeys.js"),
+                    injectionPoint: WebEngineScript.DocumentCreation,
+                    worldId: WebEngineScript.MainWorld,
+                    runsOnSubFrames: true
+                }, {
                     name: "orchard-bridge",
                     sourceUrl: Qt.resolvedUrl("qrc:/bridge.js"),
                     injectionPoint: WebEngineScript.DocumentReady,
