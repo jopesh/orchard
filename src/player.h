@@ -15,6 +15,7 @@ class Player : public QObject {
     Q_PROPERTY(QString widevinePath READ widevinePath CONSTANT)
     Q_PROPERTY(Drm drm READ drm NOTIFY drmChanged)
     Q_PROPERTY(bool drmUnavailable READ drmUnavailable NOTIFY drmChanged)
+    Q_PROPERTY(bool drmReady READ drmReady NOTIFY drmChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
     Q_PROPERTY(bool hasTrack READ hasTrack NOTIFY trackChanged)
     Q_PROPERTY(QString trackId READ trackId NOTIFY trackChanged)
@@ -37,6 +38,7 @@ public:
     QString widevinePath() const { return m_widevinePath; }
     Drm drm() const { return m_drm; }
     bool drmUnavailable() const { return m_drm == Drm::Unavailable; }
+    bool drmReady() const { return m_drm == Drm::Ready; }
     bool connected() const { return m_connected; }
     bool hasTrack() const { return !m_trackId.isEmpty(); }
     QString trackId() const { return m_trackId; }
@@ -50,12 +52,13 @@ public:
 
     // Seconds into the track now. The page reports the time only when it
     // jumps, so between reports this counts forward on its own while playing.
-    Q_INVOKABLE double position() const;
+    double position() const;
 
     // Takes a console message from the page; true when it came from the
     // bridge, so the window can leave Apple's own logging alone.
     Q_INVOKABLE bool handleConsoleMessage(const QString &message);
-    // The page navigated away and its bridge with it, until it reconnects.
+    // The page is gone (a new document, or its renderer crashed), and what
+    // it was playing with it.
     Q_INVOKABLE void pageReset();
 
     Q_INVOKABLE void playPause();

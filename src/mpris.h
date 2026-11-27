@@ -19,6 +19,8 @@ public:
 
     // Registers on the session bus; false, with the reason logged, when it can't.
     bool registerOnBus();
+    // Registration failed because another Orchard holds the name.
+    bool nameTaken() const { return m_nameTaken; }
 
     Player *player() const { return m_player; }
 
@@ -35,6 +37,7 @@ private:
 
     Player *m_player;
     bool m_registered = false;
+    bool m_nameTaken = false;
 };
 
 class MprisRoot : public QDBusAbstractAdaptor {

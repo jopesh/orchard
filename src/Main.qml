@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 480
     visible: true
-    title: player.hasTrack ? qsTr("%1 by %2").arg(player.title).arg(player.artist) : "Orchard"
+    title: !player.hasTrack ? "Orchard" : player.artist === "" ? player.title : qsTr("%1 by %2").arg(player.title, player.artist)
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -50,8 +50,31 @@ ApplicationWindow {
     }
 
     function isApple(url) {
-        const host = new URL(url).hostname
-        return host === "apple.com" || host.endsWith(".apple.com")
+        try {
+            const parsed = new URL(url)
+            return parsed.protocol === "https:"
+                && (parsed.hostname === "apple.com" || parsed.hostname.endsWith(".apple.com"))
+        } catch (e) {
+            return false
+        }
+    }
+
+    function isWeb(url) {
+        const scheme = url.toString().split(":")[0].toLowerCase()
+        return scheme === "https" || scheme === "http"
+    }
+
+    // Apple's own windows (the Apple ID sign-in, or one the page fills in
+    // after opening it blank) open inside Orchard; a web link the user
+    // clicked opens in the browser; anything else is dropped.
+    function routeNewWindow(request) {
+        const url = request.requestedUrl.toString()
+        if (win.isApple(url) || url === "" || url === "about:blank") {
+            const popup = popupWindow.createObject(win) as PopupWindow
+            request.openIn(popup.view)
+        } else if (request.userInitiated && win.isWeb(url)) {
+            Qt.openUrlExternally(request.requestedUrl)
+        }
     }
 
     Connections {
@@ -62,7 +85,7 @@ ApplicationWindow {
     // A named, persistent profile, so the Apple ID sign-in survives restarts.
     WebEngineProfilePrototype {
         id: profilePrototype
-        storageName: "orchard"
+        storageName: privateProfile ? "" : "orchard"
         persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
         httpCacheType: WebEngineProfile.DiskHttpCache
     }
@@ -143,8 +166,10 @@ ApplicationWindow {
                         objectName: "nowPlaying"
                         Layout.maximumWidth: win.width * 0.45
                         visible: player.hasTrack
-                        text: player.artist === "" ? player.title : qsTr("%1 by %2").arg(player.title).arg(player.artist)
+                        text: player.artist === "" ? player.title : qsTr("%1 by %2").arg(player.title, player.artist)
                         elide: Text.ElideRight
+                        // Text from the page, never markup.
+                        textFormat: Text.PlainText
                         color: theme.foreground
                     }
                     HeaderButton {
@@ -190,7 +215,7 @@ ApplicationWindow {
                 readonly property color textColor: win.luminance(color) > 0.179 ? "black" : "white"
                 readonly property string message: win.loadError !== ""
                     ? qsTr("Couldn't reach Apple Music: %1").arg(win.loadError)
-                    : player.widevinePath === ""
+                    : player.widevinePath === "" && !player.drmReady
                     ? qsTr("No Widevine module was found, so Apple Music can only play previews. Open Chromium once so it downloads one, then restart Orchard.")
                     : player.drmUnavailable
                     ? qsTr("This engine can't play protected music, so Apple Music can only play previews.")
@@ -236,12 +261,20 @@ ApplicationWindow {
                     runsOnSubFrames: false
                 }]
 
-                onJavaScriptConsoleMessage: (level, message, lineNumber, sourceID) => player.handleConsoleMessage(message)
+                // Only Apple's page speaks for the player.
+                onJavaScriptConsoleMessage: (level, message, lineNumber, sourceID) => {
+                    if (win.isApple(web.url))
+                        player.handleConsoleMessage(message)
+                }
+
+                onRenderProcessTerminated: (terminationStatus, exitCode) => {
+                    player.pageReset()
+                    if (terminationStatus !== WebEngineView.NormalTerminationStatus)
+                        win.loadError = qsTr("The page stopped unexpectedly.")
+                }
 
                 onLoadingChanged: loadingInfo => {
-                    if (loadingInfo.status === WebEngineLoadingInfo.LoadStartedStatus) {
-                        player.pageReset()
-                    } else if (loadingInfo.status === WebEngineLoadingInfo.LoadSucceededStatus) {
+                    if (loadingInfo.status === WebEngineLoadingInfo.LoadSucceededStatus) {
                         win.loadError = ""
                     } else if (loadingInfo.status === WebEngineLoadingInfo.LoadFailedStatus
                                && loadingInfo.errorDomain !== WebEngineLoadingInfo.NoErrorDomain
@@ -251,16 +284,7 @@ ApplicationWindow {
                     }
                 }
 
-                // Apple's own windows (the Apple ID sign-in) open inside
-                // Orchard; any other link opens in the browser.
-                onNewWindowRequested: request => {
-                    if (win.isApple(request.requestedUrl)) {
-                        const popup = popupWindow.createObject(win) as PopupWindow
-                        request.openIn(popup.view)
-                    } else {
-                        Qt.openUrlExternally(request.requestedUrl)
-                    }
-                }
+                onNewWindowRequested: request => win.routeNewWindow(request)
 
                 onPermissionRequested: permission => permission.deny()
 
@@ -275,7 +299,10 @@ ApplicationWindow {
 
     Component {
         id: popupWindow
-        PopupWindow { profile: win.appleProfile }
+        PopupWindow {
+            profile: win.appleProfile
+            onNewWindow: request => win.routeNewWindow(request)
+        }
     }
 
     Popup {
@@ -304,10 +331,10 @@ ApplicationWindow {
                     { keys: "Ctrl+.", action: qsTr("Next track") },
                     { keys: "Ctrl+,", action: qsTr("Previous track") },
                     { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
-                    { keys: "Ctrl+R", action: qsTr("Reload") },
+                    { keys: "Ctrl+R / F5", action: qsTr("Reload") },
                     { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
-                    { keys: "F1", action: qsTr("Show or hide the shortcuts") },
-                    { keys: "Ctrl+Q", action: qsTr("Quit") }
+                    { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
+                    { keys: "Ctrl+Q / Ctrl+W", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
                     required property var modelData

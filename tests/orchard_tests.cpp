@@ -14,6 +14,7 @@
 #include <QtTest>
 
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 #include "mpris.h"
@@ -207,7 +208,8 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(player.position(), 20.0);
 
-        player.pageReset();
+        // A new document says hello, and forgets the old one's track.
+        QVERIFY(player.handleConsoleMessage(bridge({{"type", "hello"}})));
         QVERIFY(!player.hasTrack());
         QVERIFY(!player.connected());
     }
@@ -238,6 +240,18 @@ private slots:
         QVERIFY(command.takeFirst().first().toString().contains("('seek', 100)"));
         player.seekTo(-5);
         QVERIFY(command.takeFirst().first().toString().contains("('seek', 0)"));
+    }
+
+    void playerKeepsOnlyHttpsArtwork() {
+        Player player(QUrl("about:blank"));
+        QSignalSpy track(&player, &Player::trackChanged);
+        player.handleConsoleMessage(bridge({{"type", "track"}, {"id", "1"}, {"artwork", "file:///etc/passwd"}}));
+        QVERIFY(player.artworkUrl().isEmpty());
+        player.handleConsoleMessage(bridge({{"type", "track"}, {"id", "1"}, {"artwork", "https://a/b.jpg"}}));
+        QCOMPARE(player.artworkUrl(), QString("https://a/b.jpg"));
+        // The same track again announces nothing.
+        player.handleConsoleMessage(bridge({{"type", "track"}, {"id", "1"}, {"artwork", "https://a/b.jpg"}}));
+        QCOMPARE(track.size(), 2);
     }
 
     void playerTracksDrm() {
@@ -297,6 +311,8 @@ private slots:
         QVERIFY(adaptor);
         QSignalSpy command(&player, &Player::command);
         adaptor->SetPosition(QDBusObjectPath("/org/orchard/track/tother"), 1000000);
+        QVERIFY(command.isEmpty());
+        adaptor->SetPosition(QDBusObjectPath(path), 3000000);
         QVERIFY(command.isEmpty());
         adaptor->SetPosition(QDBusObjectPath(path), 1000000);
         QCOMPARE(command.size(), 1);
@@ -508,6 +524,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("player", &player);
+        engine.rootContext()->setContextProperty("privateProfile", true);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -520,6 +537,10 @@ private slots:
         QVERIFY(banner);
         QVERIFY(banner->isVisible());
         QVERIFY(item(window->contentItem(), "bannerText")->property("text").toString().contains("Widevine"));
+
+        // Once the page reports working DRM, a CDM was found after all.
+        player.handleConsoleMessage(bridge({{"type", "drm"}, {"ok", true}}));
+        QTRY_VERIFY(!banner->isVisible());
 
         // Nothing plays yet, so the header shows no track.
         auto *nowPlaying = item(window->contentItem(), "nowPlaying");
@@ -554,6 +575,8 @@ private slots:
 // doesn't allow for.
 int main(int argc, char *argv[]) {
     QtWebEngineQuick::initialize();
+    // Keeps anything the engine writes out of the user's own folders.
+    QStandardPaths::setTestModeEnabled(true);
     QGuiApplication app(argc, argv);
     OrchardTests tests;
     return QTest::qExec(&tests, argc, argv);

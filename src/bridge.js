@@ -12,9 +12,16 @@
         console.info("orchard-bridge:" + JSON.stringify(Object.assign({ type: type }, data || {})));
     }
 
+    // A new document, so whatever Orchard knew about the last one is gone.
+    // Said from here rather than on every load start, which also fires for
+    // navigations that never replace the page (a music:// link).
+    send("hello");
+
     // Whether this engine can decrypt Apple's tracks at all, said up front so
     // the window can explain a silent player.
-    navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
+    if (!navigator.requestMediaKeySystemAccess)
+        send("drm", { ok: false, error: "no EME in this context" });
+    else navigator.requestMediaKeySystemAccess("com.widevine.alpha", [{
         initDataTypes: ["cenc"],
         audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }]
     }]).then(function () { send("drm", { ok: true }); },
@@ -70,12 +77,17 @@
         }
         on("nowPlayingItemDidChange", function () { track(mk); state(mk); });
         on("playbackDurationDidChange", function () { track(mk); });
-        on("playbackStateDidChange", function () { state(mk); });
+        var lastTime = 0, lastAt = performance.now();
+        on("playbackStateDidChange", function () {
+            // A pause stops the clock, so the next tick isn't taken for a jump.
+            lastTime = mk.currentPlaybackTime || 0;
+            lastAt = performance.now();
+            state(mk);
+        });
         on("playbackVolumeDidChange", function () { state(mk); });
 
         // The time ticks several times a second. Orchard counts forward on its
         // own, so only a jump (a seek in Apple's own scrubber) is worth a report.
-        var lastTime = 0, lastAt = performance.now();
         on("playbackTimeDidChange", function () {
             var time = mk.currentPlaybackTime || 0, now = performance.now();
             var expected = lastTime + (mk.isPlaying ? (now - lastAt) / 1000 : 0);
@@ -93,7 +105,15 @@
                 case "stop": mk.stop(); break;
                 case "next": mk.skipToNextItem(); break;
                 case "previous": mk.skipToPreviousItem(); break;
-                case "seek": mk.seekToTime(value); break;
+                case "seek":
+                    // Reported once done, however small: MPRIS clients count
+                    // relative seeks from Orchard's position.
+                    Promise.resolve(mk.seekToTime(value)).then(function () {
+                        lastTime = mk.currentPlaybackTime || 0;
+                        lastAt = performance.now();
+                        state(mk, true);
+                    });
+                    break;
                 case "volume": mk.volume = value; break;
                 }
             } catch (e) {

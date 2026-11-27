@@ -7,6 +7,7 @@ Window {
     id: popup
     property alias view: popupView
     required property WebEngineProfile profile
+    signal newWindow(var request)
 
     width: 520
     height: 680
@@ -20,6 +21,8 @@ Window {
         profile: popup.profile
         backgroundColor: theme.background
         onWindowCloseRequested: popup.destroy()
+        onNewWindowRequested: request => popup.newWindow(request)
+        onPermissionRequested: permission => permission.deny()
     }
 
     onClosing: popup.destroy()

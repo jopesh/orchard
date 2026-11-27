@@ -4,6 +4,7 @@
 #include <QLoggingCategory>
 #include <QJsonObject>
 #include <QtMath>
+#include <tuple>
 
 // QT_LOGGING_RULES="orchard.bridge.debug=true" shows what the page reports.
 Q_LOGGING_CATEGORY(bridgeLog, "orchard.bridge", QtWarningMsg)
@@ -27,20 +28,30 @@ bool Player::handleConsoleMessage(const QString &message) {
     const QString type = data.value("type").toString();
     qCDebug(bridgeLog).noquote() << message.mid(int(qstrlen(messagePrefix)));
 
-    if (type == "drm") {
+    if (type == "hello") {
+        pageReset();
+    } else if (type == "drm") {
         const Drm drm = data.value("ok").toBool() ? Drm::Ready : Drm::Unavailable;
         if (drm != m_drm) {
             m_drm = drm;
             emit drmChanged();
         }
     } else if (type == "track") {
+        // Only https artwork: it goes to the window and to MPRIS clients,
+        // which would fetch anything else too.
+        QString artwork = data.value("artwork").toString();
+        if (QUrl(artwork).scheme() != "https")
+            artwork.clear();
+        const auto before = std::tie(m_trackId, m_title, m_artist, m_album, m_artworkUrl, m_duration);
+        const auto old = std::make_tuple(m_trackId, m_title, m_artist, m_album, m_artworkUrl, m_duration);
         m_trackId = data.value("id").toString();
         m_title = data.value("title").toString();
         m_artist = data.value("artist").toString();
         m_album = data.value("album").toString();
-        m_artworkUrl = data.value("artwork").toString();
+        m_artworkUrl = artwork;
         m_duration = qMax(0.0, data.value("duration").toDouble());
-        emit trackChanged();
+        if (before != old)
+            emit trackChanged();
     } else if (type == "state") {
         const double before = position();
         m_connected = true;

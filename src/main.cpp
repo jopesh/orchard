@@ -2,7 +2,6 @@
 // window, with Widevine for full tracks and MPRIS for the media keys.
 
 #include <QDBusConnection>
-#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QGuiApplication>
 #include <QFile>
@@ -68,17 +67,6 @@ int main(int argc, char *argv[]) {
 
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
 
-    // One Orchard at a time: its web profile can't be shared, so a second
-    // launch raises the first through its MPRIS name and leaves.
-    if (!looking) {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (bus.isConnected() && bus.interface()->isServiceRegistered("org.mpris.MediaPlayer2.orchard")) {
-            bus.call(QDBusMessage::createMethodCall("org.mpris.MediaPlayer2.orchard", "/org/mpris/MediaPlayer2",
-                                                    "org.mpris.MediaPlayer2", "Raise"));
-            return 0;
-        }
-    }
-
     Theme theme;
     // The page follows the window's light or dark too, through
     // prefers-color-scheme, which Qt WebEngine takes from the style hints.
@@ -91,14 +79,22 @@ int main(int argc, char *argv[]) {
     const QString start = qEnvironmentVariable("ORCHARD_START_URL");
     Player player(start.isEmpty() ? QUrl("https://music.apple.com/") : QUrl(start), widevine);
     Mpris mpris(&player);
-    if (!looking)
-        mpris.registerOnBus();
+    // One Orchard at a time: its web profile can't be shared. Holding the
+    // MPRIS name is the lock, so a second launch raises the first and leaves.
+    if (!looking && !mpris.registerOnBus() && mpris.nameTaken()) {
+        QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall(
+            "org.mpris.MediaPlayer2.orchard", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise"));
+        return 0;
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("player", &player);
+    // A look at the window opens no persistent profile, so it never touches
+    // the one a running Orchard holds.
+    engine.rootContext()->setContextProperty("privateProfile", looking);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

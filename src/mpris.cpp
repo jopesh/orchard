@@ -62,8 +62,8 @@ bool Mpris::registerOnBus() {
     }
     // Another Orchard holds the name already; this one stays off the bus.
     if (!bus.registerService(service)) {
-        qWarning() << "MPRIS:" << service << "is taken:" << bus.lastError().message();
         bus.unregisterObject(path);
+        m_nameTaken = true;
         return false;
     }
     m_registered = true;
@@ -112,6 +112,7 @@ MprisPlayer::MprisPlayer(Mpris *parent) : QDBusAbstractAdaptor(parent), m_mpris(
 
 void MprisPlayer::SetPosition(const QDBusObjectPath &trackId, qlonglong position) {
     // The spec ignores a request for a track that is no longer playing.
-    if (trackId == trackPath(player()->trackId()))
+    // and one past either end of it.
+    if (trackId == trackPath(player()->trackId()) && position >= 0 && position <= qlonglong(player()->duration() * 1e6))
         player()->seekTo(position / 1e6);
 }
