@@ -601,7 +601,14 @@ private slots:
                             "  property string relyingPartyId: 'apple.com'\n"
                             "  property var userNames: []\n"
                             "  property int requestFailureReason: 0\n"
-                            "  property var pinRequest: ({ reason: 2, error: 0, remainingAttempts: 8, minPinLength: 4 })\n"
+                            // Like Qt's, the PIN request changes without a word:
+                            // it is filled in place, then the state is announced.
+                            "  property var pinRequest: ({ reason: 0, error: 0, remainingAttempts: 0, minPinLength: 0 })\n"
+                            "  function ask(reason, error, attempts) {\n"
+                            "    pinRequest.reason = reason; pinRequest.error = error;\n"
+                            "    pinRequest.remainingAttempts = attempts; pinRequest.minPinLength = 4;\n"
+                            "    if (state === 2) stateChanged(); else state = 2\n"
+                            "  }\n"
                             "  property string pin: ''\n"
                             "  property bool cancelled: false\n"
                             "  function setPin(text) { pin = text }\n"
@@ -620,13 +627,13 @@ private slots:
         QCOMPARE(key->property("message").toString(), QString("Touch your key to sign in to apple.com."));
 
         // The key asks for its PIN: typed and sent with Enter.
-        request->setProperty("state", 2);
+        QMetaObject::invokeMethod(request.get(), "ask", Q_ARG(QVariant, 2), Q_ARG(QVariant, 0), Q_ARG(QVariant, 8));
         QCOMPARE(key->property("heading").toString(), QString("Enter your security key's PIN"));
         for (const char c : {'1', '2', '3', '4'})
             QTest::keyClick(window, c);
         QTest::keyClick(window, Qt::Key_Return);
         QCOMPARE(request->property("pin").toString(), QString("1234"));
-        request->setProperty("pinRequest", QVariantMap{{"reason", 2}, {"error", 2}, {"remainingAttempts", 7}, {"minPinLength", 4}});
+        QMetaObject::invokeMethod(request.get(), "ask", Q_ARG(QVariant, 2), Q_ARG(QVariant, 2), Q_ARG(QVariant, 7));
         QCOMPARE(key->property("pinError").toString(), QString("Wrong PIN. 7 attempts left."));
         if (const QByteArray shot = qgetenv("ORCHARD_TEST_SHOT"); !shot.isEmpty())
             window->grabWindow().save(QString::fromLocal8Bit(shot));

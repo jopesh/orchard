@@ -16,7 +16,11 @@ Popup {
     property var request: null
     property bool rightToLeft: false
     readonly property int state: request ? request.state : -1
-    readonly property var pin: request ? request.pinRequest : null
+    // What the key wants for its PIN. Qt reads it once per state but never
+    // announces a new one, so a binding would keep the empty answer from
+    // before the key asked (reason Set, "choose a new PIN"); it is re-read on
+    // every state change instead.
+    property var pin: null
 
     readonly property bool collectingPin: state === WebEngineWebAuthUxRequest.WebAuthUxState.CollectPin
     readonly property bool settingPin: collectingPin && pin
@@ -36,9 +40,13 @@ Popup {
         if (!request || state === WebEngineWebAuthUxRequest.WebAuthUxState.Completed
             || state === WebEngineWebAuthUxRequest.WebAuthUxState.Cancelled) {
             request = null
+            pin = null
             close()
             return
         }
+        const asked = request.pinRequest
+        pin = asked ? { reason: asked.reason, error: asked.error,
+                        remainingAttempts: asked.remainingAttempts, minPinLength: asked.minPinLength } : null
         open()
         if (collectingPin)
             pinField.forceActiveFocus()
@@ -58,6 +66,7 @@ Popup {
     function dismiss() {
         const pending = request
         request = null
+        pin = null
         close()
         if (pending)
             pending.cancel()
