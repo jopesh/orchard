@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="PopupWindow.qml">PopupWindow.qml</file>
+        <file alias="SecurityKeyDialog.qml">SecurityKeyDialog.qml</file>
         <file alias="bridge.js">bridge.js</file>
         <file alias="passkeys.js">passkeys.js</file>
         <file alias="orchard.svg">../share/orchard.svg</file>

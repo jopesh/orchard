@@ -219,6 +219,9 @@ ApplicationWindow {
                         player.handleConsoleMessage(message)
                 }
 
+                // Apple's two-factor step with a security key.
+                onWebAuthUxRequested: request => securityKey.show(request)
+
                 onRenderProcessTerminated: (terminationStatus, exitCode) => {
                     player.pageReset()
                     if (terminationStatus !== WebEngineView.NormalTerminationStatus)
@@ -255,6 +258,11 @@ ApplicationWindow {
             profile: win.appleProfile
             onNewWindow: request => win.routeNewWindow(request)
         }
+    }
+
+    SecurityKeyDialog {
+        id: securityKey
+        rightToLeft: win.rightToLeft
     }
 
     Popup {

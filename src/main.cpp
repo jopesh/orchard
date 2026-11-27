@@ -69,6 +69,8 @@ int main(int argc, char *argv[]) {
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
 
     Theme theme;
+    // Outlives the engine below, whose bindings read it until the end.
+    PageTheme pageTheme(&theme);
     // The page follows the window's light or dark too, through
     // prefers-color-scheme, which Qt WebEngine takes from the style hints.
     auto followScheme = [&theme] {
@@ -91,7 +93,6 @@ int main(int argc, char *argv[]) {
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
-    PageTheme pageTheme(&theme);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
     engine.rootContext()->setContextProperty("player", &player);

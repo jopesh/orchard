@@ -23,6 +23,7 @@ Window {
         onWindowCloseRequested: popup.destroy()
         onNewWindowRequested: request => popup.newWindow(request)
         onPermissionRequested: permission => permission.deny()
+        onWebAuthUxRequested: request => securityKey.show(request)
         userScripts.collection: [{
             name: "orchard-passkeys",
             sourceUrl: Qt.resolvedUrl("qrc:/passkeys.js"),
@@ -30,6 +31,10 @@ Window {
             worldId: WebEngineScript.MainWorld,
             runsOnSubFrames: true
         }]
+    }
+
+    SecurityKeyDialog {
+        id: securityKey
     }
 
     onClosing: popup.destroy()

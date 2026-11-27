@@ -5,6 +5,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -541,6 +542,7 @@ private slots:
         Theme theme(dir.path());
         // No Widevine, so the window has to say so.
         Player player(QUrl("about:blank"), QString());
+        PageTheme pageTheme(&theme);
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -550,7 +552,6 @@ private slots:
         });
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
-        PageTheme pageTheme(&theme);
         engine.rootContext()->setContextProperty("player", &player);
         engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
         engine.rootContext()->setContextProperty("privateProfile", true);
@@ -591,6 +592,57 @@ private slots:
         // A Material popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // A security key sign-in: the dialog follows the request's states.
+        QQmlComponent fakeRequest(&engine);
+        fakeRequest.setData("import QtQuick\n"
+                            "QtObject {\n"
+                            "  property int state: 3\n"
+                            "  property string relyingPartyId: 'apple.com'\n"
+                            "  property var userNames: []\n"
+                            "  property int requestFailureReason: 0\n"
+                            "  property var pinRequest: ({ reason: 2, error: 0, remainingAttempts: 8, minPinLength: 4 })\n"
+                            "  property string pin: ''\n"
+                            "  property bool cancelled: false\n"
+                            "  function setPin(text) { pin = text }\n"
+                            "  function cancel() { cancelled = true }\n"
+                            "  function retry() {}\n"
+                            "  function setSelectedAccount(name) {}\n"
+                            "}\n",
+                            QUrl("qrc:/FakeRequest.qml"));
+        std::unique_ptr<QObject> request(fakeRequest.create());
+        QVERIFY2(request, qPrintable(fakeRequest.errorString()));
+        auto *key = window->findChild<QObject *>("securityKey");
+        QVERIFY(key);
+        QMetaObject::invokeMethod(key, "show", Q_ARG(QVariant, QVariant::fromValue(request.get())));
+        QTRY_VERIFY(key->property("opened").toBool());
+        QCOMPARE(key->property("heading").toString(), QString("Touch your security key"));
+        QCOMPARE(key->property("message").toString(), QString("Touch your key to sign in to apple.com."));
+
+        // The key asks for its PIN: typed and sent with Enter.
+        request->setProperty("state", 2);
+        QCOMPARE(key->property("heading").toString(), QString("Enter your security key's PIN"));
+        for (const char c : {'1', '2', '3', '4'})
+            QTest::keyClick(window, c);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(request->property("pin").toString(), QString("1234"));
+        request->setProperty("pinRequest", QVariantMap{{"reason", 2}, {"error", 2}, {"remainingAttempts", 7}, {"minPinLength", 4}});
+        QCOMPARE(key->property("pinError").toString(), QString("Wrong PIN. 7 attempts left."));
+        if (const QByteArray shot = qgetenv("ORCHARD_TEST_SHOT"); !shot.isEmpty())
+            window->grabWindow().save(QString::fromLocal8Bit(shot));
+
+        // A failure says why; Escape declines and closes.
+        request->setProperty("state", 4);
+        request->setProperty("requestFailureReason", 1);
+        QVERIFY(key->property("message").toString().contains("isn't registered"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(request->property("cancelled").toBool());
+        QTRY_VERIFY(!key->property("visible").toBool());
+
+        // Done closes it without a word.
+        QMetaObject::invokeMethod(key, "show", Q_ARG(QVariant, QVariant::fromValue(request.get())));
+        request->setProperty("state", 6);
+        QTRY_VERIFY(!key->property("visible").toBool());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
