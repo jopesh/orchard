@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -26,6 +27,7 @@ Item {
   readonly property string artist: player ? Orchard.clean(player.trackArtist) : ""
   readonly property string album: player ? Orchard.clean(player.trackAlbum) : ""
   readonly property string art: player ? Orchard.artUrl(player.trackArtUrl) : ""
+  readonly property bool hasTrack: title !== ""
   readonly property bool hasLength: !!player && !!player.lengthSupported && player.length > 0
   readonly property real length: hasLength ? player.length : 0
   // Quickshell works out the position when asked; it is asked again each
@@ -35,7 +37,7 @@ Item {
   function tr(key) { return root.translations ? root.translations.t(key) : key }
   function digit(n) { return Commons.I18n.formatNumber(n) }
 
-  implicitWidth: Style.space(320)
+  implicitWidth: Style.space(300)
   implicitHeight: column.implicitHeight
 
   focus: true
@@ -54,164 +56,246 @@ Item {
   // A paused track's position is read once, when the card opens.
   onLiveChanged: if (live && player && player.positionSupported) player.positionChanged()
 
+  // Transport buttons share one square box, and each glyph is centred in it
+  // by its ink, not its line box, so the three sit on one centre line
+  // whatever their size.
+  component TransportButton: Button {
+    id: transport
+    property string glyph: ""
+    property real glyphSize: Style.font.icon
+    property real box: Style.space(36)
+    width: box
+    height: box
+    implicitWidth: box
+    implicitHeight: box
+    foreground: root.foreground
+    opacity: enabled ? 1.0 : 0.4
+
+    OpticalGlyph {
+      anchors.fill: parent
+      text: transport.glyph
+      fontFamily: root.fontFamily
+      fontSize: transport.glyphSize
+      paintedSize: transport.glyphSize
+      color: transport.foreground
+    }
+  }
+
+  // The figures' own centre, which sits above the line box's centre: the box
+  // keeps room for descenders. Used to centre the times on the progress bar.
+  FontMetrics { id: timeMetrics; font: elapsedText.font }
+  readonly property real figureOffset: (timeMetrics.descent - timeMetrics.ascent + timeMetrics.tightBoundingRect("0").height) / 2
+
   Column {
     id: column
     width: parent.width
-    spacing: Style.space(10)
+    spacing: Style.space(12)
 
-    Row {
-      spacing: Style.space(10)
+    // The cover, the full width of the card, while a track is loaded.
+    BorderSurface {
+      id: cover
+      visible: root.hasTrack
       width: parent.width
+      height: width
+      radius: Style.cornerRadius
+      color: Style.normalFillFor(root.foreground, Commons.Color.accent)
+      borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
 
-      BorderSurface {
-        id: artFrame
-        width: Style.space(64)
-        height: Style.space(64)
-        radius: Style.cornerRadius
-        color: Style.normalFillFor(root.foreground, Commons.Color.accent)
-        borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
-        clip: true
+      Item {
+        id: coverArt
+        anchors.fill: parent
+        anchors.margins: Math.max(cover.borderLeft, 1)
+        visible: root.art !== "" && artImage.status === Image.Ready
+        // Rounded with the theme; a square theme needs no mask.
+        layer.enabled: Style.cornerRadius > 0
+        layer.smooth: true
+        layer.effect: MultiEffect {
+          maskEnabled: true
+          maskSource: coverMask
+        }
 
+        // Decoded at the drawn size times the screen's pixel ratio, off the
+        // GUI thread, and cropped to the square.
         SizedImage {
           id: artImage
           anchors.fill: parent
-          anchors.margins: Style.space(2)
           crop: true
           url: root.art
-          visible: root.art !== "" && status === Image.Ready
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          visible: !artImage.visible
-          text: "󰝚"
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.displayLarge
         }
       }
 
-      Column {
-        spacing: Style.space(4)
-        width: parent.width - artFrame.width - parent.spacing
+      // The shape the cover is cut to, as the notification toasts round
+      // their pictures.
+      Rectangle {
+        id: coverMask
+        anchors.fill: coverArt
+        visible: false
+        layer.enabled: true
+        radius: Math.max(0, Style.cornerRadius - cover.borderLeft)
+        color: "black"
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        visible: !coverArt.visible
+        text: "󰝚"
+        color: Qt.darker(root.foreground, 1.6)
+        font.family: root.fontFamily
+        font.pixelSize: Math.round(cover.width * 0.3)
+      }
+    }
+
+    // Nothing loaded: a small mark and a line, not an empty cover.
+    Row {
+      visible: !root.hasTrack
+      width: parent.width
+      spacing: Style.space(10)
+
+      Text {
+        id: idleGlyph
+        textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
+        text: "󰝚"
+        color: Qt.darker(root.foreground, 1.6)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.iconLarge
+      }
 
-        Text {
-          textFormat: Text.PlainText
-          text: root.title || root.tr("nothingPlaying")
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.subtitle
-          font.bold: true
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          width: parent.width
-        }
+      Text {
+        textFormat: Text.PlainText
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - idleGlyph.width - parent.spacing
+        text: root.tr("nothingPlaying")
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+        elide: Text.ElideRight
+      }
+    }
 
-        Text {
-          textFormat: Text.PlainText
-          text: root.artist
-          visible: text !== ""
-          color: Qt.darker(root.foreground, 1.3)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          width: parent.width
-        }
+    Column {
+      visible: root.hasTrack
+      width: parent.width
+      spacing: Style.space(4)
 
-        Text {
-          textFormat: Text.PlainText
-          text: root.album
-          visible: text !== ""
-          color: Qt.darker(root.foreground, 1.6)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          width: parent.width
-        }
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        horizontalAlignment: Text.AlignLeft
+        text: root.title
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+        elide: Text.ElideRight
+        maximumLineCount: 1
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        horizontalAlignment: Text.AlignLeft
+        text: root.artist
+        visible: text !== ""
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+        elide: Text.ElideRight
+        maximumLineCount: 1
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        horizontalAlignment: Text.AlignLeft
+        text: root.album
+        visible: text !== ""
+        color: Qt.darker(root.foreground, 1.6)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
+        maximumLineCount: 1
       }
     }
 
     Row {
       anchors.horizontalCenter: parent.horizontalCenter
-      spacing: Style.space(6)
+      spacing: Style.space(12)
       // Transport controls read previous, play, next in every language, as
       // the shell's own media card does: they follow the direction of the
       // tape, not of the text.
       LayoutMirroring.enabled: false
       LayoutMirroring.childrenInherit: true
 
-      Button {
-        iconText: "󰒮"
+      TransportButton {
+        anchors.verticalCenter: parent.verticalCenter
+        glyph: "󰒮"
         tooltipText: root.tr("previous")
-        foreground: root.foreground
-        horizontalPadding: Style.spacing.controlPaddingX
-        verticalPadding: Style.spacing.controlPaddingY
         enabled: !!root.player && root.player.canGoPrevious
-        opacity: enabled ? 1.0 : 0.4
         onClicked: if (root.player && root.player.canGoPrevious) root.player.previous()
       }
 
-      Button {
-        iconText: root.playing ? "󰏤" : "󰐊"
+      TransportButton {
+        anchors.verticalCenter: parent.verticalCenter
+        box: Style.space(44)
+        glyphSize: Style.font.iconLarge
+        glyph: root.playing ? "󰏤" : "󰐊"
         tooltipText: root.playing ? root.tr("pause") : root.tr("play")
-        foreground: root.foreground
-        horizontalPadding: Style.spacing.panelGap
-        verticalPadding: Style.spacing.controlPaddingY
-        iconSize: Style.font.iconLarge
         enabled: Orchard.canToggle(root.player)
-        opacity: enabled ? 1.0 : 0.4
         onClicked: Orchard.togglePlayback(root.player)
       }
 
-      Button {
-        iconText: "󰒭"
+      TransportButton {
+        anchors.verticalCenter: parent.verticalCenter
+        glyph: "󰒭"
         tooltipText: root.tr("next")
-        foreground: root.foreground
-        horizontalPadding: Style.spacing.controlPaddingX
-        verticalPadding: Style.spacing.controlPaddingY
         enabled: !!root.player && root.player.canGoNext
-        opacity: enabled ? 1.0 : 0.4
         onClicked: if (root.player && root.player.canGoNext) root.player.next()
       }
     }
 
-    Row {
+    Item {
       id: progressRow
       visible: root.hasLength
       width: parent.width
-      spacing: Style.space(8)
+      height: elapsedText.implicitHeight
       LayoutMirroring.enabled: false
       LayoutMirroring.childrenInherit: true
 
-      readonly property real timeWidth: Math.max(elapsedMetrics.advanceWidth, totalText.implicitWidth)
-
+      // Wide enough for the longest time this track shows, so the bar keeps
+      // its length as the seconds change.
       TextMetrics {
-        id: elapsedMetrics
-        font: totalText.font
-        // Room for the widest elapsed time this track can show, so the bar
-        // doesn't shift as the seconds change.
-        text: Orchard.formatTime(root.length, root.digit).replace(/[0-9]/g, "0")
+        id: widest
+        font: elapsedText.font
+        text: Orchard.formatTime(root.length, root.digit)
       }
+      readonly property real timeWidth: Math.ceil(widest.advanceWidth)
 
       Text {
+        id: elapsedText
         textFormat: Text.PlainText
+        anchors.left: parent.left
+        anchors.verticalCenter: track.verticalCenter
+        anchors.verticalCenterOffset: root.figureOffset
         width: progressRow.timeWidth
-        horizontalAlignment: Text.AlignRight
-        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignLeft
         text: Orchard.formatTime(root.position, root.digit)
         color: Qt.darker(root.foreground, 1.3)
-        font: totalText.font
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        font.features: { "tnum": 1 }
       }
 
       Rectangle {
         id: track
-        width: parent.width - progressRow.timeWidth * 2 - parent.spacing * 2
-        height: Math.max(Style.space(4), 3)
+        anchors.left: elapsedText.right
+        anchors.right: totalText.left
+        anchors.leftMargin: Style.space(8)
+        anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
+        height: Math.max(Style.space(4), 3)
         color: Util.alpha(root.foreground, 0.25)
 
         Rectangle {
@@ -229,12 +313,14 @@ Item {
       Text {
         id: totalText
         textFormat: Text.PlainText
+        anchors.right: parent.right
+        anchors.verticalCenter: track.verticalCenter
+        anchors.verticalCenterOffset: root.figureOffset
         width: progressRow.timeWidth
-        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignRight
         text: Orchard.formatTime(root.length, root.digit)
         color: Qt.darker(root.foreground, 1.3)
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
+        font: elapsedText.font
       }
     }
 
@@ -243,11 +329,14 @@ Item {
     }
 
     Row {
+      id: actions
       width: parent.width
-      spacing: Style.space(6)
+      spacing: Style.space(8)
+      readonly property real half: Math.floor((width - spacing) / 2)
 
       Button {
-        width: (parent.width - parent.spacing) / 2
+        width: actions.half
+        height: Style.spacing.controlHeight
         iconText: "󰖲"
         text: root.tr("show")
         foreground: root.foreground
@@ -257,7 +346,8 @@ Item {
       }
 
       Button {
-        width: (parent.width - parent.spacing) / 2
+        width: actions.width - actions.half - actions.spacing
+        height: Style.spacing.controlHeight
         iconText: "󰐥"
         text: root.tr("quit")
         foreground: root.foreground

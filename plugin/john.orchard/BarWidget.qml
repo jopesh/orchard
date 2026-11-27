@@ -73,7 +73,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(320))
+    contentWidth: popup.fittedContentWidth(card.implicitWidth)
     contentHeight: popup.fittedContentHeight(card.implicitHeight)
 
     NowPlayingCard {
