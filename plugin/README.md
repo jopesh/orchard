@@ -6,6 +6,18 @@
 - Middle click: play or pause.
 - Right click: bring Orchard's window back.
 
+While the card is open:
+
+| Key | Does |
+| --- | --- |
+| Space or K | Play or pause |
+| Left or J | Previous track |
+| Right or L | Next track |
+| Enter | Show Orchard |
+| Escape | Close the card |
+
+Left and Right follow the transport buttons, so they don't swap in right-to-left languages.
+
 ## Install
 
 Copy the folder (or symlink it) into the shell's plugin folder, then put it on the bar:

@@ -133,4 +133,39 @@ TestCase {
     verify(!Orchard.togglePlayback({ isPlaying: false, canPlay: false, canPause: false, canTogglePlaying: false }))
     verify(!Orchard.canToggle(null))
   }
+
+  function test_keyAction() {
+    compare(Orchard.keyAction(Qt.Key_Space, 0), "toggle")
+    compare(Orchard.keyAction(Qt.Key_K, Qt.NoModifier), "toggle")
+    compare(Orchard.keyAction(Qt.Key_Left, 0), "previous")
+    compare(Orchard.keyAction(Qt.Key_J, 0), "previous")
+    compare(Orchard.keyAction(Qt.Key_Right, 0), "next")
+    compare(Orchard.keyAction(Qt.Key_L, 0), "next")
+    compare(Orchard.keyAction(Qt.Key_Return, 0), "show")
+    compare(Orchard.keyAction(Qt.Key_Enter, Qt.KeypadModifier), "show")
+    compare(Orchard.keyAction(Qt.Key_Escape, 0), "close")
+    compare(Orchard.keyAction(Qt.Key_A, 0), "")
+    compare(Orchard.keyAction(Qt.Key_Q, 0), "")
+    // Shift is fine; Ctrl, Alt and Super belong to the shell.
+    compare(Orchard.keyAction(Qt.Key_Space, Qt.ShiftModifier), "toggle")
+    compare(Orchard.keyAction(Qt.Key_Right, Qt.ControlModifier), "")
+    compare(Orchard.keyAction(Qt.Key_Space, Qt.AltModifier), "")
+    compare(Orchard.keyAction(Qt.Key_L, Qt.MetaModifier), "")
+  }
+
+  function test_previousAndNext_onlyWhenOffered() {
+    var calls = []
+    var p = {
+      canGoPrevious: true, canGoNext: false,
+      previous: function() { calls.push("previous") },
+      next: function() { calls.push("next") }
+    }
+    verify(Orchard.previous(p))
+    verify(!Orchard.next(p))
+    p.canGoNext = true
+    verify(Orchard.next(p))
+    compare(calls, ["previous", "next"])
+    verify(!Orchard.previous(null))
+    verify(!Orchard.next(undefined))
+  }
 }

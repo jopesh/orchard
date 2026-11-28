@@ -103,3 +103,46 @@ function togglePlayback(player) {
   else return false
   return true
 }
+
+// What a key pressed in the open card does: "toggle", "previous", "next",
+// "show", "close", or "" for a key the card leaves alone. Keys held with
+// Ctrl, Alt or Super are left alone, so they reach the shell's own bindings.
+// Left and Right follow the transport row, which isn't mirrored for
+// right-to-left languages.
+function keyAction(key, modifiers) {
+  if ((modifiers || 0) & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return ""
+  switch (key) {
+  case Qt.Key_Space:
+  case Qt.Key_K:
+  case Qt.Key_MediaTogglePlayPause:
+  case Qt.Key_MediaPlay:
+  case Qt.Key_MediaPause:
+    return "toggle"
+  case Qt.Key_Left:
+  case Qt.Key_J:
+  case Qt.Key_MediaPrevious:
+    return "previous"
+  case Qt.Key_Right:
+  case Qt.Key_L:
+  case Qt.Key_MediaNext:
+    return "next"
+  case Qt.Key_Return:
+  case Qt.Key_Enter:
+    return "show"
+  case Qt.Key_Escape:
+    return "close"
+  }
+  return ""
+}
+
+function previous(player) {
+  if (!player || !player.canGoPrevious) return false
+  player.previous()
+  return true
+}
+
+function next(player) {
+  if (!player || !player.canGoNext) return false
+  player.next()
+  return true
+}

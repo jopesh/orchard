@@ -41,7 +41,18 @@ Item {
   implicitHeight: column.implicitHeight
 
   focus: true
-  Keys.onEscapePressed: root.closeRequested()
+  // A held key acts once: holding Right shouldn't skip through the album.
+  Keys.onPressed: function(event) {
+    var action = Orchard.keyAction(event.key, event.modifiers)
+    if (action === "") return
+    event.accepted = true
+    if (event.isAutoRepeat) return
+    if (action === "toggle") Orchard.togglePlayback(root.player)
+    else if (action === "previous") Orchard.previous(root.player)
+    else if (action === "next") Orchard.next(root.player)
+    else if (action === "show") { if (root.player) root.showRequested() }
+    else if (action === "close") root.closeRequested()
+  }
 
   Timer {
     // Only while the card is open and the track moves; nothing polls
@@ -234,7 +245,7 @@ Item {
         glyph: "󰒮"
         tooltipText: root.tr("previous")
         enabled: !!root.player && root.player.canGoPrevious
-        onClicked: if (root.player && root.player.canGoPrevious) root.player.previous()
+        onClicked: Orchard.previous(root.player)
       }
 
       TransportButton {
@@ -252,7 +263,7 @@ Item {
         glyph: "󰒭"
         tooltipText: root.tr("next")
         enabled: !!root.player && root.player.canGoNext
-        onClicked: if (root.player && root.player.canGoNext) root.player.next()
+        onClicked: Orchard.next(root.player)
       }
     }
 
