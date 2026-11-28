@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build the package and publish the release
+    runs-on: ubuntu-latest
+    # Built against Arch's Qt, like the package people install.
+    container: archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git and gh
+        run: pacman -Syu --noconfirm --needed git github-cli
+
+      - uses: actions/checkout@v4
+
+      - name: Install the package's dependencies
+        run: |
+          source packaging/arch/PKGBUILD
+          deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
+          pacman -S --noconfirm --needed base-devel "${deps[@]%%[<>=]*}"
+
+      - name: Check the tag matches the version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cmake_version="$(sed -nE 's/^project\(orchard VERSION ([0-9.]+) .*/\1/p' CMakeLists.txt)"
+          pkgver="$(source packaging/arch/PKGBUILD && echo "$pkgver")"
+          # CMake checks the plugin's manifest against its own version when it configures.
+          if [[ "$cmake_version" != "$version" || "$pkgver" != "$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME, CMakeLists.txt $cmake_version, PKGBUILD $pkgver. Use bin/release."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set up a user and a locale like a desktop's
+        # makepkg won't run as root, and the container generates no locale.
+        run: |
+          useradd -m tester
+          chown -R tester .
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+          locale-gen
+
+      - name: Make the source tarball
+        # The PKGBUILD's source is this file on the release, so the package is built from what's uploaded.
+        run: |
+          su tester -c "git archive --prefix=orchard-$VERSION/ -o packaging/arch/orchard-$VERSION.tar.gz HEAD"
+          sum="$(sha256sum "packaging/arch/orchard-$VERSION.tar.gz" | cut -d' ' -f1)"
+          sed -i "s/^sha256sums=.*/sha256sums=('$sum')/" packaging/arch/PKGBUILD
+
+      - name: Build, test and package
+        run: su tester -c 'cd packaging/arch && LANG=en_US.UTF-8 makepkg --noconfirm'
+
+      - name: Gather the release files
+        run: |
+          mkdir dist
+          cp packaging/arch/orchard-"$VERSION"-*.pkg.tar.zst packaging/arch/orchard-"$VERSION".tar.gz packaging/arch/PKGBUILD dist/
+          bsdtar -a -cf "dist/john.orchard-$VERSION.zip" -C plugin --exclude tests john.orchard
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -l dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Orchard $VERSION" --generate-notes
