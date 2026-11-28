@@ -95,7 +95,14 @@ QString PageTheme::css(const Theme &theme) {
     return QStringLiteral(":root:root{color-scheme:%1;%2}"
                           "html,body{background:%3!important;color:%4}"
                           "::selection{background:%5}"
-                          "*{scrollbar-color:%6 transparent}")
+                          "*{scrollbar-color:%6 transparent}"
+                          // Orchard is the app: no button to open another one.
+                          ".navigation__native-cta{display:none!important}"
+                          // The sidebar at Apple's smaller step, set on the
+                          // nav itself so it outranks the root's media queries.
+                          ".navigation{--title-navigation:400 14px/1.4285914286 "
+                          "var(--title-navigation-font-family-locale,var(--title-navigation-font-family,"
+                          "var(--font-family)))!important}")
         .arg(theme.light() ? "light" : "dark", lines.join(QString()), hex(bg), hex(fg), hex(selection),
              alpha(muted, 0.5));
 }
