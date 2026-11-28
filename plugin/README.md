@@ -28,7 +28,7 @@ cp -r plugin/john.orchard ~/.config/omarchy/plugins/john.orchard
 omarchy bar put john.orchard --section right
 ```
 
-A symlinked folder is found the same way as a copied one. The shell reloads a plugin when a file under `~/.config/omarchy/plugins` changes, but it doesn't watch through a symlink, so after editing a symlinked copy run `omarchy-shell shell reloadPlugins`.
+A symlinked folder is found the same way as a copied one. The shell reloads a plugin when a file under `~/.config/omarchy/plugins` changes, but it doesn't watch through a symlink, so after editing a symlinked copy restart the shell with `omarchy-restart-shell`. `omarchy-shell shell reloadPlugins` isn't enough: it keeps running the widget's old code.
 
 ## Check
 
