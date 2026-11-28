@@ -67,12 +67,15 @@ BarWidget {
     }
   }
 
-  PopupCard {
+  // A KeyboardPanel, not a PopupCard: the bar's window never takes the
+  // keyboard, so a popup of it can't either, and the card's keys need it.
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
+    focusTarget: card
     contentWidth: popup.fittedContentWidth(card.implicitWidth)
     contentHeight: popup.fittedContentHeight(card.implicitHeight)
 
