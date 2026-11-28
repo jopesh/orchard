@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.21)
-project(orchard LANGUAGES CXX)
+# The one version number: bin/release changes it, along with the plugin's
+# manifest and the PKGBUILD, which the check below holds to it.
+project(orchard VERSION 0.1.0 LANGUAGES CXX)
+
+file(READ ${CMAKE_SOURCE_DIR}/plugin/john.orchard/manifest.json plugin_manifest)
+string(JSON plugin_version GET "${plugin_manifest}" version)
+if(NOT plugin_version STREQUAL PROJECT_VERSION)
+  message(FATAL_ERROR "plugin/john.orchard/manifest.json says ${plugin_version}, CMakeLists.txt says ${PROJECT_VERSION}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS plugin/john.orchard/manifest.json)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +30,7 @@ target_link_libraries(orchard_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus
   Qt6::WebEngineCore Qt6::WebEngineQuick)
 target_compile_options(orchard_core PUBLIC -Wall -Wextra)
+target_compile_definitions(orchard_core PUBLIC ORCHARD_VERSION="${PROJECT_VERSION}")
 
 add_executable(orchard src/main.cpp src/resources.qrc)
 target_link_libraries(orchard PRIVATE orchard_core)
@@ -38,4 +48,8 @@ include(GNUInstallDirs)
 install(TARGETS orchard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/orchard.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/orchard.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+# A package can't write to ~/.config, so the bar widget waits here to be
+# copied or linked into ~/.config/omarchy/plugins.
+install(DIRECTORY plugin/john.orchard DESTINATION ${CMAKE_INSTALL_DATADIR}/orchard/plugin
+  PATTERN tests EXCLUDE)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/orchard)

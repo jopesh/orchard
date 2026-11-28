@@ -1,0 +1,31 @@
+# Maintainer: John Schmidt
+
+pkgname=orchard
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Apple Music for the Omarchy desktop, themed and with full tracks'
+arch=('x86_64')
+url='https://github.com/jopesh/orchard'
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-webengine' 'qt6-svg' 'qt6-wayland' 'hicolor-icon-theme')
+makedepends=('cmake')
+checkdepends=('dbus')
+optdepends=('chromium: downloads the Widevine module that plays full tracks (Chrome or Brave do too)')
+# The release workflow makes this tarball with git archive and uploads it, so
+# it is the same file the package was built from. Its checksum is filled in by
+# the workflow, and the PKGBUILD attached to each release carries it.
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  QT_QPA_PLATFORM=offscreen dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

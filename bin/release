@@ -1,0 +1,47 @@
+#!/bin/bash
+set -euo pipefail
+
+# bin/release 0.2.0 — sets the version everywhere, tests, commits, tags v0.2.0
+# and, once you say so, pushes; the tag starts .github/workflows/release.yml.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+
+version="${1:-}"
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Usage: bin/release <major.minor.patch>" >&2
+  exit 1
+fi
+tag="v$version"
+
+branch="$(git branch --show-current)"
+[[ "$branch" == master ]] || { echo "Release from master, not $branch." >&2; exit 1; }
+[[ -z "$(git status --porcelain)" ]] || { echo "Commit or stash your changes first." >&2; exit 1; }
+git fetch --quiet --tags origin
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/master)" ]] || { echo "master isn't the same as origin/master." >&2; exit 1; }
+! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "$tag already exists." >&2; exit 1; }
+
+sed -i -E "s/^project\(orchard VERSION [0-9.]+ /project(orchard VERSION $version /" CMakeLists.txt
+sed -i -E "s/^(  \"version\": )\"[^\"]*\"/\1\"$version\"/" plugin/john.orchard/manifest.json
+sed -i -E "s/^pkgver=.*/pkgver=$version/; s/^pkgrel=.*/pkgrel=1/" packaging/arch/PKGBUILD
+sed -i -E "s#download/v[0-9.]+/orchard-[0-9.]+-1-#download/$tag/orchard-$version-1-#" README.md
+
+if [[ -z "$(git status --porcelain)" ]]; then
+  echo "Everything already says $version." >&2
+else
+  git diff
+fi
+
+"$root/bin/test"
+[[ "$("$root/build/orchard" --version)" == "orchard $version" ]] || { echo "orchard --version doesn't say $version." >&2; exit 1; }
+
+git commit --quiet --allow-empty -am "Release $version"
+git tag -a "$tag" -m "Orchard $version"
+
+read -rp "Push master and $tag to origin? [y/N] " answer
+if [[ "$answer" == [yY] ]]; then
+  git push --atomic origin master "$tag"
+  echo "Pushed. The release builds at https://github.com/jopesh/orchard/actions"
+else
+  echo "Not pushed. Later: git push --atomic origin master $tag"
+  echo "Or undo: git tag -d $tag && git reset --hard HEAD~1"
+fi

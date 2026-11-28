@@ -31,19 +31,42 @@ Middle-click the icon to play or pause, and right-click it to bring the window b
 
 ## Install
 
-You need Qt 6.9 or newer with `qt6-webengine`, `qt6-svg` and `qt6-wayland`, plus the Widevine module that Chromium, Chrome, Brave or Sidra downloads on its own. Orchard uses the newest copy it finds.
+Orchard needs the Widevine module that Chromium, Chrome, Brave or Sidra downloads on its own. It uses the newest copy it finds.
+
+Install the package from the [latest release](https://github.com/jopesh/orchard/releases/latest):
+
+```sh
+sudo pacman -U https://github.com/jopesh/orchard/releases/download/v0.1.0/orchard-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Then add the bar widget, which the package puts in `/usr/share/orchard/plugin`:
+
+```sh
+cp -r /usr/share/orchard/plugin/john.orchard ~/.config/omarchy/plugins/
+omarchy bar put john.orchard --section right
+```
+
+### From source
+
+You need Qt 6.9 or newer with `qt6-webengine`, `qt6-svg` and `qt6-wayland`.
 
 ```sh
 bin/build
 cmake --install build --prefix ~/.local    # adds Orchard to the app launcher
-```
-
-Then add the bar widget:
-
-```sh
 cp -r plugin/john.orchard ~/.config/omarchy/plugins/
-omarchy bar put john.orchard --section right
 ```
+
+`packaging/arch/PKGBUILD` builds the same package as a release does.
+
+## Releasing
+
+`bin/release 0.2.0` sets the version in `CMakeLists.txt`, the plugin's manifest and the PKGBUILD. It then runs the tests, commits, tags `v0.2.0` and asks before pushing. The tag starts the release workflow, which builds and tests the package on Arch and publishes these files to a GitHub release:
+
+- the package;
+- the source tarball it was built from;
+- the PKGBUILD with that tarball's checksum filled in, ready for the AUR;
+- the bar widget as a zip;
+- `SHA256SUMS`.
 
 ## Shortcuts
 

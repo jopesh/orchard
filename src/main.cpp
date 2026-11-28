@@ -31,7 +31,7 @@ int main(int argc, char *argv[]) {
     // Answered before any window exists, so they work without a display.
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--version")) {
-            std::puts("orchard 0.1.0");
+            std::puts("orchard " ORCHARD_VERSION);
             return 0;
         }
         if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("orchard");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(ORCHARD_VERSION);
 
     // Matches the window to orchard.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
