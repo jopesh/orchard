@@ -1,8 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="14" fill="#FFD60A"/>
-  <path d="M26 16 L48 11 V40" fill="none" stroke="#1a1a1a" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M26 16 V45" fill="none" stroke="#1a1a1a" stroke-width="4"/>
-  <ellipse cx="20" cy="46" rx="7" ry="5.5" fill="#1a1a1a"/>
-  <ellipse cx="42" cy="41" rx="7" ry="5.5" fill="#1a1a1a"/>
-  <path d="M44 8 C 52 6, 56 12, 54 17 C 48 17, 44 13, 44 8 Z" fill="#3a8f3a"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Orchard</title>
+  <desc>An album seen from the front, in Tokyo Night colors: a dark record with a lilac label sliding out of a pale sleeve, and on the sleeve a blue music note whose flag is a leaf, each piece with a hard shadow, on a transparent background.</desc>
+  <defs>
+    <linearGradient id="note" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#7aa2f7"/>
+      <stop offset="1" stop-color="#7dcfff"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(256 256) scale(1.18) translate(-272 -260)">
+    <!-- The record, sliding out to the right; one hard shadow, as Hype's slides. -->
+    <circle cx="330" cy="256" r="130" fill="#0e0f17" transform="translate(0 8)"/>
+    <circle cx="330" cy="256" r="130" fill="#1a1b26" stroke="#3b4261" stroke-width="3"/>
+    <g fill="none" stroke="#3b4261" stroke-width="3">
+      <circle cx="330" cy="256" r="108"/>
+      <circle cx="330" cy="256" r="88" opacity=".6"/>
+      <circle cx="330" cy="256" r="68"/>
+    </g>
+    <circle cx="330" cy="256" r="44" fill="#bb9af7"/>
+    <circle cx="330" cy="256" r="9" fill="#0e0f17"/>
+    <!-- The sleeve in front of it. -->
+    <rect x="84" y="136" width="240" height="240" rx="20" fill="#0e0f17" transform="translate(0 8)"/>
+    <rect x="84" y="136" width="240" height="240" rx="20" fill="#c0caf5"/>
+    <!-- The cover art: a note whose flag is a leaf, for the orchard. -->
+    <path d="M214 198C226 164 268 156 290 172C276 206 236 216 214 198Z" fill="#0e0f17" transform="translate(0 6)"/>
+    <path d="M214 198C226 164 268 156 290 172C276 206 236 216 214 198Z" fill="#bb9af7"/>
+    <path d="M218 194L262 174" fill="none" stroke="#0e0f17" stroke-width="5" stroke-linecap="round" opacity=".3"/>
+    <rect x="198" y="186" width="20" height="140" rx="10" fill="#0e0f17" transform="translate(0 6)"/>
+    <ellipse cx="174" cy="326" rx="38" ry="30" transform="translate(0 6) rotate(-20 174 326)" fill="#0e0f17"/>
+    <rect x="198" y="186" width="20" height="140" rx="10" fill="url(#note)"/>
+    <ellipse cx="174" cy="326" rx="38" ry="30" transform="rotate(-20 174 326)" fill="url(#note)"/>
+  </g>
 </svg>
