@@ -20,10 +20,19 @@ BarWidget {
   readonly property bool running: player !== null
   readonly property bool playing: running && !!player.isPlaying
 
-  property bool popupOpen: false
-  function close() { popupOpen = false }
+  // `opened`, open() and close() are what the bar looks for to count this as
+  // a panel: Super+Ctrl+<n> opens the nth one in the right section, and Tab
+  // in an open panel moves to the next.
+  property bool opened: false
+  function open() { if (running) opened = true }
+  function close() { opened = false }
+  function toggle() { if (opened) close(); else open() }
+  function switchPanel(direction) {
+    return !!root.bar && typeof root.bar.switchPanelFrom === "function"
+      && root.bar.switchPanelFrom(root, direction)
+  }
 
-  onRunningChanged: if (!running) popupOpen = false
+  onRunningChanged: if (!running) opened = false
 
   // A player that doesn't offer Raise or Quit through Quickshell gets the
   // standard MPRIS call; the commands are fixed strings.
@@ -63,7 +72,7 @@ BarWidget {
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) Orchard.togglePlayback(root.player)
       else if (mouseButton === Qt.RightButton) root.raiseWindow()
-      else root.popupOpen = !root.popupOpen
+      else root.toggle()
     }
   }
 
@@ -74,7 +83,7 @@ BarWidget {
     anchorItem: root
     bar: root.bar
     owner: root
-    open: root.popupOpen
+    open: root.opened
     focusTarget: card
     contentWidth: popup.fittedContentWidth(card.implicitWidth)
     contentHeight: popup.fittedContentHeight(card.implicitHeight)
@@ -85,7 +94,7 @@ BarWidget {
       player: root.player
       translations: strings
       fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
-      live: root.popupOpen
+      live: root.opened
       onShowRequested: {
         root.raiseWindow()
         root.close()
@@ -95,6 +104,7 @@ BarWidget {
         root.close()
       }
       onCloseRequested: root.close()
+      onSwitchRequested: function(direction) { root.switchPanel(direction) }
     }
   }
 }

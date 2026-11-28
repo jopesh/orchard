@@ -143,7 +143,11 @@ TestCase {
     compare(Orchard.keyAction(Qt.Key_L, 0), "next")
     compare(Orchard.keyAction(Qt.Key_Return, 0), "show")
     compare(Orchard.keyAction(Qt.Key_Enter, Qt.KeypadModifier), "show")
+    compare(Orchard.keyAction(Qt.Key_O, 0), "show")
     compare(Orchard.keyAction(Qt.Key_Escape, 0), "close")
+    compare(Orchard.keyAction(Qt.Key_Tab, 0), "nextPanel")
+    compare(Orchard.keyAction(Qt.Key_Tab, Qt.ShiftModifier), "previousPanel")
+    compare(Orchard.keyAction(Qt.Key_Backtab, Qt.ShiftModifier), "previousPanel")
     compare(Orchard.keyAction(Qt.Key_A, 0), "")
     compare(Orchard.keyAction(Qt.Key_Q, 0), "")
     // Shift is fine; Ctrl, Alt and Super belong to the shell.

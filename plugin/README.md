@@ -13,8 +13,11 @@ While the card is open:
 | Space or K | Play or pause |
 | Left or J | Previous track |
 | Right or L | Next track |
-| Enter | Show Orchard |
+| O or Enter | Open Orchard's window |
 | Escape | Close the card |
+| Tab / Shift+Tab | Next / previous panel on the bar |
+
+Like the shell's own panels, the card also opens with Super+Ctrl+<n>, counting the panels in the bar's right section.
 
 Left and Right follow the transport buttons, so they don't swap in right-to-left languages.
 

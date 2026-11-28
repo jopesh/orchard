@@ -105,7 +105,8 @@ function togglePlayback(player) {
 }
 
 // What a key pressed in the open card does: "toggle", "previous", "next",
-// "show", "close", or "" for a key the card leaves alone. Keys held with
+// "show", "close", "nextPanel", "previousPanel", or "" for a key the card
+// leaves alone. Keys held with
 // Ctrl, Alt or Super are left alone, so they reach the shell's own bindings.
 // Left and Right follow the transport row, which isn't mirrored for
 // right-to-left languages.
@@ -128,9 +129,14 @@ function keyAction(key, modifiers) {
     return "next"
   case Qt.Key_Return:
   case Qt.Key_Enter:
+  case Qt.Key_O:
     return "show"
   case Qt.Key_Escape:
     return "close"
+  case Qt.Key_Tab:
+    return (modifiers || 0) & Qt.ShiftModifier ? "previousPanel" : "nextPanel"
+  case Qt.Key_Backtab:
+    return "previousPanel"
   }
   return ""
 }

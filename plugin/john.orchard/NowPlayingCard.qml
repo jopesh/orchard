@@ -21,6 +21,8 @@ Item {
   signal showRequested()
   signal quitRequested()
   signal closeRequested()
+  // Tab and Shift+Tab: the bar's next or previous panel.
+  signal switchRequested(int direction)
 
   readonly property bool playing: !!player && !!player.isPlaying
   readonly property string title: player ? Orchard.clean(player.trackTitle) : ""
@@ -52,6 +54,8 @@ Item {
     else if (action === "next") Orchard.next(root.player)
     else if (action === "show") { if (root.player) root.showRequested() }
     else if (action === "close") root.closeRequested()
+    else if (action === "nextPanel") root.switchRequested(1)
+    else if (action === "previousPanel") root.switchRequested(-1)
   }
 
   Timer {
