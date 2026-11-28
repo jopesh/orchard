@@ -11,6 +11,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QTimer>
@@ -21,6 +22,7 @@
 #include "mpris.h"
 #include "player.h"
 #include "pagetheme.h"
+#include "startpage.h"
 #include "theme.h"
 #include "translator.h"
 #include "widevine.h"
@@ -85,8 +87,12 @@ int main(int argc, char *argv[]) {
     followScheme();
     QObject::connect(&theme, &Theme::changed, &app, followScheme);
 
+    // A start URL given by hand, or a look at the window, keeps nothing.
     const QString start = qEnvironmentVariable("ORCHARD_START_URL");
-    Player player(start.isEmpty() ? QUrl("https://music.apple.com/") : QUrl(start), widevine);
+    StartPage startPage(start.isEmpty() && !looking
+                            ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/start-page"
+                            : QString());
+    Player player(start.isEmpty() ? startPage.url() : QUrl(start), widevine);
     Mpris mpris(&player);
     // One Orchard at a time: its web profile can't be shared. Holding the
     // MPRIS name is the lock, so a second launch raises the first and leaves.
@@ -102,6 +108,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
     engine.rootContext()->setContextProperty("player", &player);
+    engine.rootContext()->setContextProperty("startPage", &startPage);
     // A look at the window opens no persistent profile, so it never touches
     // the one a running Orchard holds.
     engine.rootContext()->setContextProperty("privateProfile", looking);

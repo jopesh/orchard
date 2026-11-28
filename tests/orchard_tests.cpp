@@ -21,6 +21,7 @@
 #include "mpris.h"
 #include "player.h"
 #include "pagetheme.h"
+#include "startpage.h"
 #include "theme.h"
 #include "translator.h"
 #include "widevine.h"
@@ -594,6 +595,39 @@ private slots:
         QVERIFY(!derived.contains("#5c5c66"));
     }
 
+    void startPageRemembersTheLanding() {
+        QTemporaryDir dir;
+        const QString file = dir.path() + "/state/start-page";
+
+        // Nothing kept yet: Apple Music's root, which redirects.
+        QCOMPARE(StartPage(file).url(), QUrl(StartPage::root));
+
+        // A storefront's page is kept, and opened next time.
+        StartPage(file).landed(QUrl("https://music.apple.com/de/home"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/de/home"));
+        StartPage(file).landed(QUrl("https://music.apple.com/us/new?l=es-MX"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
+
+        // Anything else is not a landing, and leaves the kept one alone.
+        for (const char *other : {"https://music.apple.com/", "http://music.apple.com/de/home",
+                                  "https://evil.example/de/home", "https://music.apple.com/de/album/x/123",
+                                  "https://music.apple.com:8443/de/home", "https://music.apple.com/de/home#x",
+                                  "about:blank"}) {
+            QVERIFY2(!StartPage::isLanding(QUrl(other)), other);
+            StartPage(file).landed(QUrl(other));
+        }
+        QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
+
+        // A file that doesn't hold a landing counts as none.
+        QVERIFY(write(file, "javascript:alert(1)\n"));
+        QCOMPARE(StartPage(file).url(), QUrl(StartPage::root));
+
+        // Without a file nothing is read or written.
+        StartPage none;
+        none.landed(QUrl("https://music.apple.com/de/home"));
+        QCOMPARE(none.url(), QUrl(StartPage::root));
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -614,6 +648,8 @@ private slots:
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("player", &player);
         engine.rootContext()->setContextProperty("pageTheme", &pageTheme);
+        StartPage startPage;
+        engine.rootContext()->setContextProperty("startPage", &startPage);
         engine.rootContext()->setContextProperty("privateProfile", true);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());

@@ -21,6 +21,8 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     property string loadError: ""
+    // The first page has finished loading.
+    property bool landed: false
 
     // Apple Music is typed into (search), so no shortcut takes a bare key.
     Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
@@ -263,6 +265,12 @@ ApplicationWindow {
                 onLoadingChanged: loadingInfo => {
                     if (loadingInfo.status === WebEngineLoadingInfo.LoadSucceededStatus) {
                         win.loadError = ""
+                        // The page Apple's root led to, opened directly next
+                        // time, past the redirect.
+                        if (!win.landed) {
+                            win.landed = true
+                            startPage.landed(loadingInfo.url)
+                        }
                     } else if (loadingInfo.status === WebEngineLoadingInfo.LoadFailedStatus
                                && loadingInfo.errorDomain !== WebEngineLoadingInfo.NoErrorDomain
                                && loadingInfo.errorCode !== -3) {
