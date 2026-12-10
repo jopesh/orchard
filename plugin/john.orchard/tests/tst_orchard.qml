@@ -172,4 +172,12 @@ TestCase {
     verify(!Orchard.previous(null))
     verify(!Orchard.next(undefined))
   }
+
+  function test_marqueeDuration() {
+    compare(Orchard.marqueeDuration(300, 30), 10000)
+    compare(Orchard.marqueeDuration(10, 30), 1000)
+    compare(Orchard.marqueeDuration(0, 30), 1000)
+    compare(Orchard.marqueeDuration(300, 0), 1000)
+    compare(Orchard.marqueeDuration(NaN, 30), 1000)
+  }
 }

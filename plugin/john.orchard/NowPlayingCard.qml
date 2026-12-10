@@ -195,43 +195,34 @@ Item {
       width: parent.width
       spacing: Style.space(4)
 
-      Text {
-        textFormat: Text.PlainText
+      MarqueeText {
         width: parent.width
-        horizontalAlignment: Text.AlignLeft
+        running: root.live
         text: root.title
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.subtitle
         font.bold: true
-        elide: Text.ElideRight
-        maximumLineCount: 1
       }
 
-      Text {
-        textFormat: Text.PlainText
+      MarqueeText {
         width: parent.width
-        horizontalAlignment: Text.AlignLeft
+        running: root.live
         text: root.artist
         visible: text !== ""
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
-        elide: Text.ElideRight
-        maximumLineCount: 1
       }
 
-      Text {
-        textFormat: Text.PlainText
+      MarqueeText {
         width: parent.width
-        horizontalAlignment: Text.AlignLeft
+        running: root.live
         text: root.album
         visible: text !== ""
         color: Qt.darker(root.foreground, 1.6)
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
-        elide: Text.ElideRight
-        maximumLineCount: 1
       }
     }
 

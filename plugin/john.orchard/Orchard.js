@@ -152,3 +152,11 @@ function next(player) {
   player.next()
   return true
 }
+
+// How long one marquee turn takes, in ms, to cover `distance` points at
+// `speed` points a second. Never under a second, so a barely-long line
+// doesn't flick past.
+function marqueeDuration(distance, speed) {
+  if (!(distance > 0) || !(speed > 0)) return 1000
+  return Math.max(1000, Math.round(distance / speed * 1000))
+}

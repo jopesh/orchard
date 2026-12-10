@@ -3,6 +3,7 @@
 `john.orchard` is Orchard's tray icon for the Omarchy bar. It shows only while Orchard is running, including after its window is closed, and talks to Orchard over MPRIS (`org.mpris.MediaPlayer2.orchard`).
 
 - Left click: a card with the track, previous / play-pause / next, progress, **Show Orchard** and **Quit**.
+  A title, artist or album too long for the card scrolls while the card is open (it stays elided with animations off).
 - Middle click: play or pause.
 - Right click: bring Orchard's window back.
 
