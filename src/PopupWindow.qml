@@ -20,10 +20,15 @@ Window {
         anchors.fill: parent
         profile: popup.profile
         backgroundColor: theme.background
+        settings.autoLoadIconsForPage: false
+        settings.pdfViewerEnabled: false
         onWindowCloseRequested: popup.destroy()
         onNewWindowRequested: request => popup.newWindow(request)
         onPermissionRequested: permission => permission.deny()
-        onWebAuthUxRequested: request => securityKey.show(request)
+        onWebAuthUxRequested: request => {
+            securityKey.active = true
+            securityKey.item.show(request)
+        }
         userScripts.collection: [{
             name: "orchard-passkeys",
             sourceUrl: Qt.resolvedUrl("qrc:/passkeys.js"),
@@ -33,9 +38,13 @@ Window {
         }]
     }
 
-    SecurityKeyDialog {
+    // Made only if the sign-in asks for a security key.
+    Loader {
         id: securityKey
-        rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+        active: false
+        sourceComponent: SecurityKeyDialog {
+            rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+        }
     }
 
     onClosing: popup.destroy()

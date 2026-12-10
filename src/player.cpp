@@ -54,12 +54,15 @@ bool Player::handleConsoleMessage(const QString &message) {
             emit trackChanged();
     } else if (type == "state") {
         const double before = position();
+        const bool wasConnected = m_connected, wasPlaying = m_playing;
+        const double wasVolume = m_volume;
         m_connected = true;
         m_playing = data.value("playing").toBool();
         m_volume = qBound(0.0, data.value("volume").toDouble(m_volume), 1.0);
         m_position = qMax(0.0, data.value("position").toDouble());
         m_positionClock.restart();
-        emit stateChanged();
+        if (!wasConnected || m_playing != wasPlaying || m_volume != wasVolume)
+            emit stateChanged();
         if (data.value("seeked").toBool() || qAbs(m_position - before) > 2)
             emit seeked(m_position);
     }
@@ -67,6 +70,9 @@ bool Player::handleConsoleMessage(const QString &message) {
 }
 
 void Player::pageReset() {
+    const bool hadTrack = !m_trackId.isEmpty() || !m_title.isEmpty() || !m_artist.isEmpty()
+                       || !m_album.isEmpty() || !m_artworkUrl.isEmpty() || m_duration != 0;
+    const bool hadState = m_connected || m_playing;
     m_connected = false;
     m_playing = false;
     m_trackId.clear();
@@ -76,8 +82,10 @@ void Player::pageReset() {
     m_artworkUrl.clear();
     m_duration = 0;
     m_position = 0;
-    emit trackChanged();
-    emit stateChanged();
+    if (hadTrack)
+        emit trackChanged();
+    if (hadState)
+        emit stateChanged();
 }
 
 void Player::send(const QString &name, double value) {

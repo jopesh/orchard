@@ -18,12 +18,18 @@ class PageTheme : public QObject {
 public:
     explicit PageTheme(Theme *theme, QObject *parent = nullptr);
 
-    QString script() const;
+    QString script() const { return m_script; }
     static QString css(const Theme &theme);
 
 signals:
+    // Only when the script differs: the theme also changes for things the
+    // page doesn't show (the window's corners), and each restyle makes
+    // Apple's whole page recalculate its styles.
     void changed();
 
 private:
+    void rebuild();
+
     Theme *m_theme;
+    QString m_script;
 };

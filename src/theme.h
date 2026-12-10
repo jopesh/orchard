@@ -5,7 +5,6 @@
 #include <QHash>
 #include <QLocalSocket>
 #include <QObject>
-#include <QProcess>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -22,16 +21,16 @@ class Theme : public QObject {
     Q_PROPERTY(int radius READ radius NOTIFY changed)
 
 public:
-    // Tests pass a temp directory, a fake hyprctl, and their own event socket.
-    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {},
+    // Tests pass a temp directory and their own Hyprland sockets.
+    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprlandSocket = {},
                    const QString &hyprlandEvents = {});
     ~Theme() override;
 
     QColor accent() const { return color("accent"); }
-    QColor accentForeground() const;
+    QColor accentForeground() const { return m_accentForeground; }
     QColor background() const { return color("background"); }
     QColor foreground() const { return color("foreground"); }
-    QVariantMap colors() const;
+    QVariantMap colors() const { return m_colorMap; }
     bool light() const { return m_light; }
     int radius() const { return m_radius; }
 
@@ -51,18 +50,23 @@ signals:
 private:
     QColor color(const QString &key) const;
     void reload();
+    void updateDerived();
     void refreshRounding();
 
     QString m_directory;
     QHash<QString, QColor> m_colors;
+    QVariantMap m_colorMap;
+    QColor m_accentForeground;
     bool m_light = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
-    QString m_hyprctl;
+    QString m_hyprlandSocket;
     int m_radius = 0;
     bool m_roundingAgain = false;
-    QProcess m_roundingProcess;
+    QLocalSocket m_roundingSocket;
+    QByteArray m_roundingReply;
     QTimer m_roundingTimeout;
     QLocalSocket m_events;
+    bool m_eventsLost = false;
     QTimer m_reconnect;
 };

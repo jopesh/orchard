@@ -21,7 +21,13 @@ QColor mix(const QColor &a, const QColor &b, double t) {
 } // namespace
 
 PageTheme::PageTheme(Theme *theme, QObject *parent) : QObject(parent), m_theme(theme) {
-    connect(theme, &Theme::changed, this, &PageTheme::changed);
+    rebuild();
+    connect(theme, &Theme::changed, this, [this] {
+        const QString before = m_script;
+        rebuild();
+        if (m_script != before)
+            emit changed();
+    });
 }
 
 QString PageTheme::css(const Theme &theme) {
@@ -114,11 +120,11 @@ QString PageTheme::css(const Theme &theme) {
     // Apple sets these on the root, and again under its dark-mode query, so
     // a doubled :root outranks both. Artwork-tinted pages set them again on
     // the app's container, inline and from its light or dark class, so it
-    // takes them too.
-    return QStringLiteral(":root:root,:root .app-container.app-container{color-scheme:%1;%2}"
+    // takes them too. scrollbar-color inherits down the tree (including into
+    // shadow roots), so setting it on :root avoids a universal * rule.
+    return QStringLiteral(":root:root,:root .app-container.app-container{color-scheme:%1;scrollbar-color:%6 transparent;%2}"
                           "html,body{background:%3!important;color:%4}"
                           "::selection{background:%5}"
-                          "*{scrollbar-color:%6 transparent}"
                           // The artwork-tinted header paints its buttons
                           // black or white and blends them into the artwork;
                           // here they sit on the theme, in its accent.
@@ -157,10 +163,10 @@ QString PageTheme::css(const Theme &theme) {
         .arg(hex(accent), rgb(accent), hex(theme.accentForeground()), rgb(fg), alpha(fg, 0.08), alpha(surface, 0.9));
 }
 
-QString PageTheme::script() const {
+void PageTheme::rebuild() {
     // Only Apple Music's own page; the CSS travels as a JSON string, so
     // nothing in it is read as script.
-    return QStringLiteral(
+    m_script = QStringLiteral(
                "(function(css){"
                "if(location.hostname!=='music.apple.com')return;"
                // One sheet per document, kept on the window, so a theme switch

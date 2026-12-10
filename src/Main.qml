@@ -25,8 +25,8 @@ ApplicationWindow {
     property bool landed: false
 
     // Apple Music is typed into (search), so no shortcut takes a bare key.
-    Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "F1"; onActivated: win.toggleHelp() }
+    Shortcut { sequence: "Ctrl+?"; onActivated: win.toggleHelp() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+P"; onActivated: player.playPause() }
@@ -55,6 +55,7 @@ ApplicationWindow {
     }
 
     function present() {
+        win.wake()
         win.show()
         win.raise()
         win.requestActivate()
@@ -68,8 +69,60 @@ ApplicationWindow {
 
     function reload() {
         loadError = ""
+        win.wake()
         web.reload()
     }
+
+    // The shortcuts and the security key dialog are made the first time
+    // they're needed, not on the way to the page.
+    function toggleHelp() {
+        helpLoader.active = true
+        const help = helpLoader.item as Popup
+        help.opened ? help.close() : help.open()
+    }
+
+    function showSecurityKey(request) {
+        securityKeyLoader.active = true
+        securityKeyLoader.item.show(request)
+    }
+
+    // A page nobody sees or hears rests. After a minute it is frozen: no
+    // scripts, timers or layout. After half an hour it is discarded, which
+    // frees its renderer, a gigabyte or more for Apple's page. Chromium's
+    // recommendedState keeps one that just played, or is still loading, or
+    // has a sign-in window open, from resting deeper than is safe.
+    readonly property bool idle: !win.visible && !player.playing
+    property int restCheck: 60 * 1000
+    property int discardAfter: 30 * 60 * 1000
+
+    Timer {
+        id: rest
+        property int idleFor: 0
+        interval: win.restCheck
+        repeat: true
+        running: win.idle && web.lifecycleState !== WebEngineView.LifecycleState.Discarded
+        onRunningChanged: idleFor = 0
+        onTriggered: {
+            idleFor += interval
+            const wanted = idleFor >= win.discardAfter ? WebEngineView.LifecycleState.Discarded
+                                                       : WebEngineView.LifecycleState.Frozen
+            const state = Math.min(wanted, web.recommendedState)
+            if (state > web.lifecycleState)
+                web.lifecycleState = state
+        }
+    }
+
+    // Showing the window, or a command from the keyboard, MPRIS or the bar,
+    // wakes the page. A discarded one loads again first, so its commands
+    // wait until the bridge is back.
+    property var pendingCommands: []
+
+    function wake() {
+        if (web.lifecycleState !== WebEngineView.LifecycleState.Active)
+            web.lifecycleState = WebEngineView.LifecycleState.Active
+    }
+
+    onVisibleChanged: if (visible) wake()
 
     // WCAG relative luminance; above 0.179, black text contrasts more than white.
     function luminance(c) {
@@ -114,7 +167,24 @@ ApplicationWindow {
 
     Connections {
         target: player
-        function onCommand(script) { web.runJavaScript(script) }
+        function onCommand(script) {
+            if (web.lifecycleState === WebEngineView.LifecycleState.Discarded) {
+                win.pendingCommands = win.pendingCommands.concat([script])
+                win.wake()
+                return
+            }
+            win.wake()
+            web.runJavaScript(script)
+        }
+        // The bridge reports the player's state once it has hooked MusicKit.
+        function onStateChanged() {
+            if (!player.connected || win.pendingCommands.length === 0)
+                return
+            const scripts = win.pendingCommands
+            win.pendingCommands = []
+            for (const script of scripts)
+                web.runJavaScript(script)
+        }
     }
 
     // A named, persistent profile, so the Apple ID sign-in survives restarts.
@@ -173,7 +243,7 @@ ApplicationWindow {
                 id: banner
                 objectName: "banner"
                 Layout.fillWidth: true
-                Layout.preferredHeight: bannerRow.implicitHeight + 20
+                Layout.preferredHeight: bannerLoader.item ? bannerLoader.item.implicitHeight + 20 : 0
                 visible: message !== ""
                 color: theme.colors.red || "#c0392b"
                 // Themes' reds run from dark to pastel, so the text picks
@@ -187,27 +257,32 @@ ApplicationWindow {
                     ? qsTr("This engine can't play protected music, so Apple Music can only play previews.")
                     : ""
 
-                RowLayout {
-                    id: bannerRow
+                // Only built when there is something to warn about, so a clean
+                // launch skips the Material Button and Label inside it.
+                Loader {
+                    id: bannerLoader
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    spacing: 12
+                    active: banner.visible
+                    sourceComponent: RowLayout {
+                        spacing: 12
 
-                    Label {
-                        objectName: "bannerText"
-                        Layout.fillWidth: true
-                        text: banner.message
-                        wrapMode: Text.Wrap
-                        color: banner.textColor
-                    }
-                    Button {
-                        visible: win.loadError !== ""
-                        text: qsTr("Retry")
-                        flat: true
-                        Material.foreground: banner.textColor
-                        Material.roundedScale: theme.radius
-                        onClicked: win.reload()
+                        Label {
+                            objectName: "bannerText"
+                            Layout.fillWidth: true
+                            text: banner.message
+                            wrapMode: Text.Wrap
+                            color: banner.textColor
+                        }
+                        Button {
+                            visible: win.loadError !== ""
+                            text: qsTr("Retry")
+                            flat: true
+                            Material.foreground: banner.textColor
+                            Material.roundedScale: theme.radius
+                            onClicked: win.reload()
+                        }
                     }
                 }
             }
@@ -224,6 +299,11 @@ ApplicationWindow {
                 // stops drawing it, as for a background tab: the music plays on,
                 // and scripts, the player's commands among them, still run.
                 visible: win.visible
+                // Orchard shows no favicon or PDF viewer; DNS prefetch warms
+                // Apple's CDN and API hosts while the document loads.
+                settings.autoLoadIconsForPage: false
+                settings.pdfViewerEnabled: false
+                settings.dnsPrefetchEnabled: true
 
                 // Apple's sign-in runs in a frame of its own, so the passkey
                 // answer goes into every frame.
@@ -247,16 +327,21 @@ ApplicationWindow {
                     runsOnSubFrames: false
                 }]
 
-                // Only Apple's page speaks for the player.
+                // Only Apple's page speaks for the player. Apple logs a lot,
+                // so the cheap prefix check goes before parsing the URL.
                 onJavaScriptConsoleMessage: (level, message, lineNumber, sourceID) => {
-                    if (win.isApple(web.url))
+                    if (message.startsWith("orchard-bridge:") && win.isApple(web.url))
                         player.handleConsoleMessage(message)
                 }
 
                 // Apple's two-factor step with a security key.
-                onWebAuthUxRequested: request => securityKey.show(request)
+                onWebAuthUxRequested: request => win.showSecurityKey(request)
 
                 onRenderProcessTerminated: (terminationStatus, exitCode) => {
+                    // A discarded page's renderer goes on purpose, and what
+                    // it was playing stays in the bar until it wakes.
+                    if (web.lifecycleState === WebEngineView.LifecycleState.Discarded)
+                        return
                     player.pageReset()
                     if (terminationStatus !== WebEngineView.NormalTerminationStatus)
                         win.loadError = qsTr("The page stopped unexpectedly.")
@@ -276,6 +361,9 @@ ApplicationWindow {
                                && loadingInfo.errorCode !== -3) {
                         // -3 is a load the page itself cancelled for another.
                         win.loadError = loadingInfo.errorString
+                        // Commands waiting for a page that didn't come back
+                        // would otherwise run whenever it finally does.
+                        win.pendingCommands = []
                     }
                 }
 
@@ -381,54 +469,60 @@ ApplicationWindow {
         }
     }
 
-    SecurityKeyDialog {
-        id: securityKey
-        rightToLeft: win.rightToLeft
+    Loader {
+        id: securityKeyLoader
+        active: false
+        sourceComponent: SecurityKeyDialog {
+            rightToLeft: win.rightToLeft
+        }
     }
 
-    Popup {
-        id: help
-        objectName: "help"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 24
-        background: Rectangle {
-            color: theme.background
-            border.color: theme.colors.selection
-            radius: theme.radius
-        }
+    Loader {
+        id: helpLoader
+        active: false
+        sourceComponent: Popup {
+            objectName: "help"
+            anchors.centerIn: Overlay.overlay
+            modal: true
+            focus: true
+            padding: 24
+            background: Rectangle {
+                color: theme.background
+                border.color: theme.colors.selection
+                radius: theme.radius
+            }
 
-        ColumnLayout {
-            spacing: 8
-            // A popup is not an Item and doesn't inherit the window's
-            // mirroring, so its content opts in.
-            LayoutMirroring.enabled: win.rightToLeft
-            LayoutMirroring.childrenInherit: true
+            ColumnLayout {
+                spacing: 8
+                // A popup is not an Item and doesn't inherit the window's
+                // mirroring, so its content opts in.
+                LayoutMirroring.enabled: win.rightToLeft
+                LayoutMirroring.childrenInherit: true
 
-            Repeater {
-                model: [
-                    { keys: "Ctrl+P", action: qsTr("Play or pause") },
-                    { keys: "Ctrl+.", action: qsTr("Next track") },
-                    { keys: "Ctrl+,", action: qsTr("Previous track") },
-                    { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
-                    { keys: "Ctrl+R / F5", action: qsTr("Reload") },
-                    { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
-                    { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
-                    { keys: "Ctrl+W", action: qsTr("Hide to the bar") },
-                    { keys: "Ctrl+Q", action: qsTr("Quit") }
-                ]
-                delegate: RowLayout {
-                    required property var modelData
-                    spacing: 24
+                Repeater {
+                    model: [
+                        { keys: "Ctrl+P", action: qsTr("Play or pause") },
+                        { keys: "Ctrl+.", action: qsTr("Next track") },
+                        { keys: "Ctrl+,", action: qsTr("Previous track") },
+                        { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
+                        { keys: "Ctrl+R / F5", action: qsTr("Reload") },
+                        { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
+                        { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
+                        { keys: "Ctrl+W", action: qsTr("Hide to the bar") },
+                        { keys: "Ctrl+Q", action: qsTr("Quit") }
+                    ]
+                    delegate: RowLayout {
+                        required property var modelData
+                        spacing: 24
 
-                    Label {
-                        Layout.preferredWidth: 180
-                        text: modelData.keys
-                        color: theme.accent
-                        font.bold: true
+                        Label {
+                            Layout.preferredWidth: 180
+                            text: modelData.keys
+                            color: theme.accent
+                            font.bold: true
+                        }
+                        Label { text: modelData.action }
                     }
-                    Label { text: modelData.action }
                 }
             }
         }
