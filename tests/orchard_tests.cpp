@@ -575,6 +575,15 @@ private slots:
         QVERIFY(css.contains("--systemPrimary:#202020!important"));
         QVERIFY(css.contains("--keyColor:#112233!important"));
         QVERIFY(css.contains("--navSidebarSelectedState:#ccddee!important"));
+        // Artwork-tinted pages restyle the app's container with Apple's
+        // on-light and on-dark variants; those name the theme's colors too.
+        QVERIFY(css.contains(":root .app-container.app-container{"));
+        QVERIFY(css.contains("--systemPrimary-onDark:#202020!important"));
+        QVERIFY(css.contains("--systemSecondary-vibrantOnLight-blended-plusD:"));
+        QVERIFY(css.contains("--joe-color:#fafafa!important"));
+        QVERIFY(css.contains("--button-pill-background-color:#112233!important"));
+        // Every placeholder was filled.
+        QVERIFY(!css.contains(QRegularExpression("%\\d")));
         // A key the theme leaves out is derived, never left empty.
         QVERIFY(!css.contains(":!important"));
         // The CSS reaches the page as a string literal, not as code.
@@ -788,6 +797,29 @@ private slots:
         QVERIFY(quit.isEmpty());
         root->Raise();
         QTRY_VERIFY(window->isVisible());
+
+        // The back and forward arrows wait until there is somewhere to go,
+        // then take the view back and forward.
+        auto *history = item(window->contentItem(), "history");
+        auto *back = item(window->contentItem(), "historyBack");
+        auto *forward = item(window->contentItem(), "historyForward");
+        QVERIFY(history && back && forward);
+        QVERIFY(!history->isVisible());
+        // Each page's title says it has loaded, before the next one opens.
+        const QUrl first("data:text/html,<title>first</title>"), second("data:text/html,<title>second</title>");
+        web->setProperty("url", first);
+        QTRY_COMPARE(web->property("title").toString(), QString("first"));
+        web->setProperty("url", second);
+        QTRY_COMPARE(web->property("title").toString(), QString("second"));
+        QTRY_VERIFY(history->isVisible());
+        QTRY_VERIFY(back->isEnabled());
+        QVERIFY(!forward->isEnabled());
+        QMetaObject::invokeMethod(back, "clicked");
+        QTRY_COMPARE(web->property("title").toString(), QString("first"));
+        QTRY_VERIFY(forward->isEnabled());
+        QMetaObject::invokeMethod(forward, "clicked");
+        QTRY_COMPARE(web->property("title").toString(), QString("second"));
+        QTRY_VERIFY(!forward->isEnabled());
 
         // MPRIS's Quit and Ctrl+Q both quit.
         root->Quit();

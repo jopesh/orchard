@@ -290,6 +290,87 @@ ApplicationWindow {
                 }
             }
         }
+
+        // Back and forward, floating in the empty end of the row Apple's
+        // logo sits in, at the sidebar's inner edge. Apple's sidebar is 260
+        // CSS pixels wide and its logo row centred 42 down, both scaled by
+        // the zoom. Shown once there is somewhere to go.
+        Rectangle {
+            id: history
+            objectName: "history"
+            readonly property real cssPixel: web.zoomFactor
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.leftMargin: 260 * cssPixel - width - 12
+            anchors.topMargin: web.y + 42 * cssPixel - height / 2
+            width: historyRow.implicitWidth + 8
+            height: 32
+            radius: height / 2
+            color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.08)
+            border.color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.1)
+            opacity: web.canGoBack || web.canGoForward ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+
+            Row {
+                id: historyRow
+                anchors.centerIn: parent
+                spacing: 0
+
+                Repeater {
+                    model: [
+                        { name: "historyBack", label: qsTr("Back"), forward: false },
+                        { name: "historyForward", label: qsTr("Forward"), forward: true }
+                    ]
+                    delegate: ItemDelegate {
+                        id: arrow
+                        required property var modelData
+                        objectName: modelData.name
+                        width: 28
+                        height: 28
+                        padding: 0
+                        enabled: modelData.forward ? web.canGoForward : web.canGoBack
+                        focusPolicy: Qt.NoFocus
+                        hoverEnabled: true
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: modelData.label
+                        Accessible.name: modelData.label
+                        onClicked: modelData.forward ? web.goForward() : web.goBack()
+
+                        background: Rectangle {
+                            radius: height / 2
+                            color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b,
+                                           arrow.pressed ? 0.16 : arrow.hovered && arrow.enabled ? 0.1 : 0)
+                        }
+                        // A chevron pointing back or forward, mirrored for a
+                        // right-to-left language like the rest of the window.
+                        contentItem: Canvas {
+                            id: chevron
+                            readonly property bool pointsRight: arrow.modelData.forward !== win.rightToLeft
+                            readonly property color ink: theme.foreground
+                            opacity: arrow.enabled ? 1 : 0.35
+                            onPointsRightChanged: requestPaint()
+                            onInkChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d")
+                                ctx.reset()
+                                const cx = width / 2, cy = height / 2, d = pointsRight ? 1 : -1
+                                ctx.strokeStyle = ink
+                                ctx.lineWidth = 1.8
+                                ctx.lineCap = "round"
+                                ctx.lineJoin = "round"
+                                ctx.beginPath()
+                                ctx.moveTo(cx - 2.5 * d, cy - 5)
+                                ctx.lineTo(cx + 2.5 * d, cy)
+                                ctx.lineTo(cx - 2.5 * d, cy + 5)
+                                ctx.stroke()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Component {

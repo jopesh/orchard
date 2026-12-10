@@ -1,5 +1,6 @@
 {
   "%1 by %2": "%1 af %2",
+  "Back": "Tilbage",
   "Back and forward": "Tilbage og frem",
   "Cancel": "Annuller",
   "Change your security key's PIN": "Skift pinkoden til din sikkerhedsnøgle",
@@ -8,6 +9,7 @@
   "Continue": "Fortsæt",
   "Couldn't reach Apple Music: %1": "Kunne ikke nå Apple Music: %1",
   "Enter your security key's PIN": "Indtast pinkoden til din sikkerhedsnøgle",
+  "Forward": "Frem",
   "Hide to the bar": "Skjul i bjælken",
   "Insert your security key": "Sæt din sikkerhedsnøgle i",
   "New PIN": "Ny pinkode",

@@ -4,7 +4,7 @@ Apple Music for the [Omarchy](https://omarchy.org) desktop. Orchard opens Apple'
 
 ![Orchard playing an album, with the now-playing card open from the bar](docs/orchard.jpg)
 
-- **Matches your theme**: Apple's page takes your theme's colors and changes when you switch themes or languages. There's no browser toolbar.
+- **Matches your theme**: Apple's page takes your theme's colors and changes when you switch themes or languages. There's no browser toolbar, just two floating arrows beside Apple's logo for back and forward.
 - **Plays full tracks** using the Widevine module your Chromium has already downloaded.
 - **Works with the desktop's media controls** over MPRIS: media keys, the bar and the lock screen.
 - **Closes into the bar**: closing the window keeps the music playing; Ctrl+Q quits.

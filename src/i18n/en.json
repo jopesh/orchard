@@ -1,5 +1,6 @@
 {
   "%1 by %2": "%1 by %2",
+  "Back": "Back",
   "Back and forward": "Back and forward",
   "Cancel": "Cancel",
   "Change your security key's PIN": "Change your security key's PIN",
@@ -8,6 +9,7 @@
   "Continue": "Continue",
   "Couldn't reach Apple Music: %1": "Couldn't reach Apple Music: %1",
   "Enter your security key's PIN": "Enter your security key's PIN",
+  "Forward": "Forward",
   "Hide to the bar": "Hide to the bar",
   "Insert your security key": "Insert your security key",
   "New PIN": "New PIN",

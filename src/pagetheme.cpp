@@ -87,15 +87,64 @@ QString PageTheme::css(const Theme &theme) {
         {"segmentedControlSelectedText", hex(fg)},
     };
 
+    // Album and playlist pages tint themselves from the artwork: the app's
+    // container takes is-light-theme or is-dark-theme, an artwork color
+    // (--joe-color) inline, and points the text colors at Apple's on-light
+    // or on-dark variants. Every variant names the theme's color too, so
+    // whichever one a page picks, it lands on the theme.
+    QList<std::pair<QString, QString>> variants{
+        {"joe-color", hex(bg)}, {"joeColor", hex(bg)}, {"genericJoeColor", hex(surface)},
+        {"opaqueShelfBG-blended-plusD", hex(surface)},
+        {"navigation-border-color-onLight", alpha(fg, 0.12)}, {"navigation-border-color-onDark", alpha(fg, 0.12)},
+    };
+    const QList<std::pair<QString, QString>> families{
+        {"systemPrimary", hex(fg)}, {"systemSecondary", hex(muted)}, {"systemTertiary", alpha(fg, 0.45)},
+        {"systemQuaternary", alpha(fg, 0.12)}, {"systemQuinary", alpha(fg, 0.05)},
+        {"labelDivider", alpha(fg, 0.12)}, {"glassMaterialBackground", alpha(surface, 0.9)},
+    };
+    for (const auto &[family, value] : families)
+        for (const char *on : {"-onLight", "-onDark", "-vibrantOnLight", "-vibrantOnDark"})
+            for (const char *ic : {"", "_IC"})
+                for (const char *blend : {"", "-blended-plusD", "-blended-plusL"})
+                    variants.append({family + on + ic + blend, value});
+
     QStringList lines;
-    for (const auto &[name, value] : vars)
+    for (const auto &[name, value] : vars + variants)
         lines << QStringLiteral("--%1:%2!important;").arg(name, value);
     // Apple sets these on the root, and again under its dark-mode query, so
-    // a doubled :root outranks both.
-    return QStringLiteral(":root:root{color-scheme:%1;%2}"
+    // a doubled :root outranks both. Artwork-tinted pages set them again on
+    // the app's container, inline and from its light or dark class, so it
+    // takes them too.
+    return QStringLiteral(":root:root,:root .app-container.app-container{color-scheme:%1;%2}"
                           "html,body{background:%3!important;color:%4}"
                           "::selection{background:%5}"
                           "*{scrollbar-color:%6 transparent}"
+                          // The artwork-tinted header paints its buttons
+                          // black or white and blends them into the artwork;
+                          // here they sit on the theme, in its accent.
+                          ".container-detail-header :is(.headings,.headings__badges,.truncate-wrapper,"
+                          ".primary-actions__button,.secondary-actions){mix-blend-mode:normal!important}"
+                          ".container-detail-header :is(.primary-actions__button--play,.primary-actions__button--cta-button){"
+                          "--keyColor:%7!important;--keyColor-rgb:%8!important;"
+                          "--button-pill-color:%9!important;--button-pill-background-color:%7!important;"
+                          "--button-action-color:%9!important;--button-action-background-color:%7!important;"
+                          "--pillButtonBackgroundColor:%7!important;--pillButtonTextColor:%9!important}"
+                          ".container-detail-header :is(.primary-actions__button--add-to-library,"
+                          ".primary-actions__button--shuffle,.secondary-actions){"
+                          "--keyColor:%4!important;--keyColor-rgb:%10!important;"
+                          "--button-circle-background-color:%11!important;--button-circle-border-color:%11!important;"
+                          "--add-to-library-bg-color:%11!important;--add-to-library-border-color:%11!important;"
+                          "--button-action-background-color:%11!important;--button-action-color:%11!important;"
+                          "--addToLibraryFillOverride:%4!important;--button-action-fill-overrride:%4!important;"
+                          "--iconEllipsisFill:%4!important}"
+                          // A selected row, the volume slider and the shelf
+                          // arrows are drawn in black or white for the
+                          // artwork's lightness, not the theme's.
+                          ".app-container .songs-list-row--selected{color:%4!important;--linkColor:%4!important;"
+                          "--explicitFillOverride:%4!important;--contextMenuEllipsisFillOverride:%4!important;"
+                          "--addToLibraryFillOverride:%4!important;--playButtonIconColor:%4!important;"
+                          "--playButtonIconHoverColor:%4!important;--nonPlatterIconFill:%4!important}"
+                          ".app-container :is(.chrome-volume__slider,.shelf-grid-nav__arrow){background-color:%12!important}"
                           // Orchard is the app: no button to open another one.
                           ".navigation__native-cta{display:none!important}"
                           // The sidebar at Apple's smaller step, set on the
@@ -104,7 +153,8 @@ QString PageTheme::css(const Theme &theme) {
                           "var(--title-navigation-font-family-locale,var(--title-navigation-font-family,"
                           "var(--font-family)))!important}")
         .arg(theme.light() ? "light" : "dark", lines.join(QString()), hex(bg), hex(fg), hex(selection),
-             alpha(muted, 0.5));
+             alpha(muted, 0.5))
+        .arg(hex(accent), rgb(accent), hex(theme.accentForeground()), rgb(fg), alpha(fg, 0.08), alpha(surface, 0.9));
 }
 
 QString PageTheme::script() const {
