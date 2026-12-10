@@ -25,8 +25,8 @@ ApplicationWindow {
     property bool landed: false
 
     // Apple Music is typed into (search), so no shortcut takes a bare key.
-    Shortcut { sequence: "F1"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "F1"; onActivated: win.toggleHelp() }
+    Shortcut { sequence: "Ctrl+?"; onActivated: win.toggleHelp() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+P"; onActivated: player.playPause() }
@@ -39,6 +39,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+="; onActivated: web.zoomFactor = Math.min(3, web.zoomFactor + 0.1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: web.zoomFactor = Math.max(0.5, web.zoomFactor - 0.1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: web.zoomFactor = 1 }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.switchPlayer() }
 
     // Closing the window (Ctrl+W, or the compositor's close) only hides it, so
     // the music plays on and the page stays where it was. The bar's Orchard
@@ -55,6 +56,7 @@ ApplicationWindow {
     }
 
     function present() {
+        win.wake()
         win.show()
         win.raise()
         win.requestActivate()
@@ -68,8 +70,60 @@ ApplicationWindow {
 
     function reload() {
         loadError = ""
+        win.wake()
         web.reload()
     }
+
+    // The shortcuts and the security key dialog are made the first time
+    // they're needed, not on the way to the page.
+    function toggleHelp() {
+        helpLoader.active = true
+        const help = helpLoader.item as Popup
+        help.opened ? help.close() : help.open()
+    }
+
+    function showSecurityKey(request) {
+        securityKeyLoader.active = true
+        securityKeyLoader.item.show(request)
+    }
+
+    // A page nobody sees or hears rests. After a minute it is frozen: no
+    // scripts, timers or layout. After half an hour it is discarded, which
+    // frees its renderer, a gigabyte or more for Apple's page. Chromium's
+    // recommendedState keeps one that just played, or is still loading, or
+    // has a sign-in window open, from resting deeper than is safe.
+    readonly property bool idle: !win.visible && !player.playing
+    property int restCheck: 60 * 1000
+    property int discardAfter: 30 * 60 * 1000
+
+    Timer {
+        id: rest
+        property int idleFor: 0
+        interval: win.restCheck
+        repeat: true
+        running: win.idle && web.lifecycleState !== WebEngineView.LifecycleState.Discarded
+        onRunningChanged: idleFor = 0
+        onTriggered: {
+            idleFor += interval
+            const wanted = idleFor >= win.discardAfter ? WebEngineView.LifecycleState.Discarded
+                                                       : WebEngineView.LifecycleState.Frozen
+            const state = Math.min(wanted, web.recommendedState)
+            if (state > web.lifecycleState)
+                web.lifecycleState = state
+        }
+    }
+
+    // Showing the window, or a command from the keyboard, MPRIS or the bar,
+    // wakes the page. A discarded one loads again first, so its commands
+    // wait until the bridge is back.
+    property var pendingCommands: []
+
+    function wake() {
+        if (web.lifecycleState !== WebEngineView.LifecycleState.Active)
+            web.lifecycleState = WebEngineView.LifecycleState.Active
+    }
+
+    onVisibleChanged: if (visible) wake()
 
     // WCAG relative luminance; above 0.179, black text contrasts more than white.
     function luminance(c) {
@@ -85,6 +139,62 @@ ApplicationWindow {
         } catch (e) {
             return false
         }
+    }
+
+    // Apple Music and Apple Music Classical are two web players on one
+    // Apple ID; the window shows one at a time.
+    readonly property bool classical: win.hostOf(web.url) === "classical.music.apple.com"
+
+    function hostOf(url) {
+        try {
+            return new URL(url.toString()).hostname
+        } catch (e) {
+            return ""
+        }
+    }
+
+    // The other player's start, in the same storefront and language, so the
+    // switch skips Apple's redirect to them when it can.
+    function switchTarget(url, toClassical) {
+        let path = "/", language = ""
+        try {
+            const parsed = new URL(url.toString())
+            const storefront = /^\/([a-z]{2})(\/|$)/.exec(parsed.pathname)
+            if (storefront)
+                path = "/" + storefront[1]
+            language = parsed.searchParams.get("l") || ""
+        } catch (e) {
+        }
+        return "https://" + (toClassical ? "classical.music.apple.com" : "music.apple.com") + path
+            + (/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(language) ? "?l=" + language : "")
+    }
+
+    // Leaving a player ends what it plays, as quitting one of Apple's apps
+    // does. Where it lands is kept, so the next launch opens that player.
+    function switchPlayer() {
+        const target = win.switchTarget(web.url, !win.classical)
+        win.loadError = ""
+        win.landed = false
+        win.wake()
+        web.url = target
+    }
+
+    // Where Apple's sidebar puts its logo and where its items end, in CSS
+    // pixels, as layout.js reports them. Empty until it does, and on a page
+    // without Apple's sidebar, where the buttons keep their old place.
+    property var sidebar: ({})
+
+    function handleLayoutMessage(message) {
+        let layout = {}
+        try {
+            layout = JSON.parse(message.slice("orchard-layout:".length))
+        } catch (e) {
+        }
+        const fits = v => typeof v === "number" && isFinite(v) && v >= 0 && v <= 10000
+        win.sidebar = layout && ["logoLeft", "logoRight", "logoMiddle", "itemsLeft", "itemsRight"].every(k => fits(layout[k]))
+            ? { rtl: layout.rtl === true, logoLeft: layout.logoLeft, logoRight: layout.logoRight,
+                logoMiddle: layout.logoMiddle, itemsLeft: layout.itemsLeft, itemsRight: layout.itemsRight }
+            : ({})
     }
 
     function isWeb(url) {
@@ -114,7 +224,24 @@ ApplicationWindow {
 
     Connections {
         target: player
-        function onCommand(script) { web.runJavaScript(script) }
+        function onCommand(script) {
+            if (web.lifecycleState === WebEngineView.LifecycleState.Discarded) {
+                win.pendingCommands = win.pendingCommands.concat([script])
+                win.wake()
+                return
+            }
+            win.wake()
+            web.runJavaScript(script)
+        }
+        // The bridge reports the player's state once it has hooked MusicKit.
+        function onStateChanged() {
+            if (!player.connected || win.pendingCommands.length === 0)
+                return
+            const scripts = win.pendingCommands
+            win.pendingCommands = []
+            for (const script of scripts)
+                web.runJavaScript(script)
+        }
     }
 
     // A named, persistent profile, so the Apple ID sign-in survives restarts.
@@ -173,7 +300,7 @@ ApplicationWindow {
                 id: banner
                 objectName: "banner"
                 Layout.fillWidth: true
-                Layout.preferredHeight: bannerRow.implicitHeight + 20
+                Layout.preferredHeight: bannerLoader.item ? bannerLoader.item.implicitHeight + 20 : 0
                 visible: message !== ""
                 color: theme.colors.red || "#c0392b"
                 // Themes' reds run from dark to pastel, so the text picks
@@ -187,27 +314,32 @@ ApplicationWindow {
                     ? qsTr("This engine can't play protected music, so Apple Music can only play previews.")
                     : ""
 
-                RowLayout {
-                    id: bannerRow
+                // Only built when there is something to warn about, so a clean
+                // launch skips the Material Button and Label inside it.
+                Loader {
+                    id: bannerLoader
                     anchors.fill: parent
                     anchors.leftMargin: 16
                     anchors.rightMargin: 16
-                    spacing: 12
+                    active: banner.visible
+                    sourceComponent: RowLayout {
+                        spacing: 12
 
-                    Label {
-                        objectName: "bannerText"
-                        Layout.fillWidth: true
-                        text: banner.message
-                        wrapMode: Text.Wrap
-                        color: banner.textColor
-                    }
-                    Button {
-                        visible: win.loadError !== ""
-                        text: qsTr("Retry")
-                        flat: true
-                        Material.foreground: banner.textColor
-                        Material.roundedScale: theme.radius
-                        onClicked: win.reload()
+                        Label {
+                            objectName: "bannerText"
+                            Layout.fillWidth: true
+                            text: banner.message
+                            wrapMode: Text.Wrap
+                            color: banner.textColor
+                        }
+                        Button {
+                            visible: win.loadError !== ""
+                            text: qsTr("Retry")
+                            flat: true
+                            Material.foreground: banner.textColor
+                            Material.roundedScale: theme.radius
+                            onClicked: win.reload()
+                        }
                     }
                 }
             }
@@ -224,6 +356,11 @@ ApplicationWindow {
                 // stops drawing it, as for a background tab: the music plays on,
                 // and scripts, the player's commands among them, still run.
                 visible: win.visible
+                // Orchard shows no favicon or PDF viewer; DNS prefetch warms
+                // Apple's CDN and API hosts while the document loads.
+                settings.autoLoadIconsForPage: false
+                settings.pdfViewerEnabled: false
+                settings.dnsPrefetchEnabled: true
 
                 // Apple's sign-in runs in a frame of its own, so the passkey
                 // answer goes into every frame.
@@ -245,18 +382,31 @@ ApplicationWindow {
                     injectionPoint: WebEngineScript.DocumentReady,
                     worldId: WebEngineScript.MainWorld,
                     runsOnSubFrames: false
+                }, {
+                    name: "orchard-layout",
+                    sourceUrl: Qt.resolvedUrl("qrc:/layout.js"),
+                    injectionPoint: WebEngineScript.DocumentReady,
+                    worldId: WebEngineScript.ApplicationWorld,
+                    runsOnSubFrames: false
                 }]
 
-                // Only Apple's page speaks for the player.
+                // Only Apple's page speaks for the player. Apple logs a lot,
+                // so the cheap prefix check goes before parsing the URL.
                 onJavaScriptConsoleMessage: (level, message, lineNumber, sourceID) => {
-                    if (win.isApple(web.url))
+                    if (message.startsWith("orchard-bridge:") && win.isApple(web.url))
                         player.handleConsoleMessage(message)
+                    else if (message.startsWith("orchard-layout:") && win.isApple(web.url))
+                        win.handleLayoutMessage(message)
                 }
 
                 // Apple's two-factor step with a security key.
-                onWebAuthUxRequested: request => securityKey.show(request)
+                onWebAuthUxRequested: request => win.showSecurityKey(request)
 
                 onRenderProcessTerminated: (terminationStatus, exitCode) => {
+                    // A discarded page's renderer goes on purpose, and what
+                    // it was playing stays in the bar until it wakes.
+                    if (web.lifecycleState === WebEngineView.LifecycleState.Discarded)
+                        return
                     player.pageReset()
                     if (terminationStatus !== WebEngineView.NormalTerminationStatus)
                         win.loadError = qsTr("The page stopped unexpectedly.")
@@ -276,6 +426,9 @@ ApplicationWindow {
                                && loadingInfo.errorCode !== -3) {
                         // -3 is a load the page itself cancelled for another.
                         win.loadError = loadingInfo.errorString
+                        // Commands waiting for a page that didn't come back
+                        // would otherwise run whenever it finally does.
+                        win.pendingCommands = []
                     }
                 }
 
@@ -291,26 +444,29 @@ ApplicationWindow {
             }
         }
 
-        // Back and forward, floating in the empty end of the row Apple's
-        // logo sits in, at the sidebar's inner edge. Apple's sidebar is 260
-        // CSS pixels wide and its logo row centred 42 down, both scaled by
-        // the zoom. Shown once there is somewhere to go.
+        // Back and forward, and the switch to the other player, floating in
+        // the empty end of the row Apple's logo sits in: centred on the logo,
+        // ending where the sidebar's items end, and never over the logo.
+        // Until Apple's page says where those are, the sidebar is taken as
+        // 260 CSS pixels wide with its logo row centred 42 down. Everything
+        // scales with the zoom. The arrows show once there is somewhere to go.
         Rectangle {
             id: history
             objectName: "history"
             readonly property real cssPixel: web.zoomFactor
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.leftMargin: 260 * cssPixel - width - 12
-            anchors.topMargin: web.y + 42 * cssPixel - height / 2
-            width: historyRow.implicitWidth + 8
-            height: 32
+            readonly property var sidebar: win.sidebar
+            readonly property bool measured: sidebar.logoRight !== undefined
+            readonly property real gap: 8 * cssPixel
+            x: !measured ? (win.rightToLeft ? parent.width - 260 * cssPixel + 12 : 260 * cssPixel - width - 12)
+               : sidebar.rtl ? Math.min(sidebar.itemsLeft * cssPixel, sidebar.logoLeft * cssPixel - gap - width)
+               : Math.max(sidebar.itemsRight * cssPixel - width, sidebar.logoRight * cssPixel + gap)
+            y: web.y + (measured ? sidebar.logoMiddle : 42) * cssPixel - height / 2
+            width: historyRow.implicitWidth + 6
+            height: 30
             radius: height / 2
             color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.08)
             border.color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.1)
-            opacity: web.canGoBack || web.canGoForward ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            readonly property bool hasHistory: web.canGoBack || web.canGoForward
 
             Row {
                 id: historyRow
@@ -326,8 +482,9 @@ ApplicationWindow {
                         id: arrow
                         required property var modelData
                         objectName: modelData.name
-                        width: 28
-                        height: 28
+                        visible: history.hasHistory
+                        width: 26
+                        height: 26
                         padding: 0
                         enabled: modelData.forward ? web.canGoForward : web.canGoBack
                         focusPolicy: Qt.NoFocus
@@ -369,6 +526,63 @@ ApplicationWindow {
                         }
                     }
                 }
+
+                Rectangle {
+                    visible: history.hasHistory
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 16
+                    color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.15)
+                }
+
+                ItemDelegate {
+                    id: playerSwitch
+                    objectName: "playerSwitch"
+                    readonly property string label: win.classical ? qsTr("Switch to Apple Music")
+                                                                  : qsTr("Switch to Apple Music Classical")
+                    width: 26
+                    height: 26
+                    padding: 0
+                    focusPolicy: Qt.NoFocus
+                    hoverEnabled: true
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: label
+                    Accessible.name: label
+                    onClicked: win.switchPlayer()
+
+                    background: Rectangle {
+                        radius: height / 2
+                        color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b,
+                                       playerSwitch.pressed ? 0.16 : playerSwitch.hovered ? 0.1 : 0)
+                    }
+                    // Two arrows passing each other: one player for the other.
+                    contentItem: Canvas {
+                        readonly property color ink: theme.foreground
+                        onInkChanged: requestPaint()
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            const cx = width / 2, cy = height / 2
+                            ctx.strokeStyle = ink
+                            ctx.lineWidth = 1.6
+                            ctx.lineCap = "round"
+                            ctx.lineJoin = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(cx - 5, cy - 3)
+                            ctx.lineTo(cx + 5, cy - 3)
+                            ctx.moveTo(cx + 2.5, cy - 5.5)
+                            ctx.lineTo(cx + 5, cy - 3)
+                            ctx.lineTo(cx + 2.5, cy - 0.5)
+                            ctx.moveTo(cx + 5, cy + 3)
+                            ctx.lineTo(cx - 5, cy + 3)
+                            ctx.moveTo(cx - 2.5, cy + 0.5)
+                            ctx.lineTo(cx - 5, cy + 3)
+                            ctx.lineTo(cx - 2.5, cy + 5.5)
+                            ctx.stroke()
+                        }
+                    }
+                }
             }
         }
     }
@@ -381,54 +595,61 @@ ApplicationWindow {
         }
     }
 
-    SecurityKeyDialog {
-        id: securityKey
-        rightToLeft: win.rightToLeft
+    Loader {
+        id: securityKeyLoader
+        active: false
+        sourceComponent: SecurityKeyDialog {
+            rightToLeft: win.rightToLeft
+        }
     }
 
-    Popup {
-        id: help
-        objectName: "help"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 24
-        background: Rectangle {
-            color: theme.background
-            border.color: theme.colors.selection
-            radius: theme.radius
-        }
+    Loader {
+        id: helpLoader
+        active: false
+        sourceComponent: Popup {
+            objectName: "help"
+            anchors.centerIn: Overlay.overlay
+            modal: true
+            focus: true
+            padding: 24
+            background: Rectangle {
+                color: theme.background
+                border.color: theme.colors.selection
+                radius: theme.radius
+            }
 
-        ColumnLayout {
-            spacing: 8
-            // A popup is not an Item and doesn't inherit the window's
-            // mirroring, so its content opts in.
-            LayoutMirroring.enabled: win.rightToLeft
-            LayoutMirroring.childrenInherit: true
+            ColumnLayout {
+                spacing: 8
+                // A popup is not an Item and doesn't inherit the window's
+                // mirroring, so its content opts in.
+                LayoutMirroring.enabled: win.rightToLeft
+                LayoutMirroring.childrenInherit: true
 
-            Repeater {
-                model: [
-                    { keys: "Ctrl+P", action: qsTr("Play or pause") },
-                    { keys: "Ctrl+.", action: qsTr("Next track") },
-                    { keys: "Ctrl+,", action: qsTr("Previous track") },
-                    { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
-                    { keys: "Ctrl+R / F5", action: qsTr("Reload") },
-                    { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
-                    { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
-                    { keys: "Ctrl+W", action: qsTr("Hide to the bar") },
-                    { keys: "Ctrl+Q", action: qsTr("Quit") }
-                ]
-                delegate: RowLayout {
-                    required property var modelData
-                    spacing: 24
+                Repeater {
+                    model: [
+                        { keys: "Ctrl+P", action: qsTr("Play or pause") },
+                        { keys: "Ctrl+.", action: qsTr("Next track") },
+                        { keys: "Ctrl+,", action: qsTr("Previous track") },
+                        { keys: "Alt+← / Alt+→", action: qsTr("Back and forward") },
+                        { keys: "Ctrl+Tab", action: qsTr("Switch between Apple Music and Classical") },
+                        { keys: "Ctrl+R / F5", action: qsTr("Reload") },
+                        { keys: "Ctrl+= / Ctrl+- / Ctrl+0", action: qsTr("Zoom in, out, and reset") },
+                        { keys: "F1 / Ctrl+?", action: qsTr("Show or hide the shortcuts") },
+                        { keys: "Ctrl+W", action: qsTr("Hide to the bar") },
+                        { keys: "Ctrl+Q", action: qsTr("Quit") }
+                    ]
+                    delegate: RowLayout {
+                        required property var modelData
+                        spacing: 24
 
-                    Label {
-                        Layout.preferredWidth: 180
-                        text: modelData.keys
-                        color: theme.accent
-                        font.bold: true
+                        Label {
+                            Layout.preferredWidth: 180
+                            text: modelData.keys
+                            color: theme.accent
+                            font.bold: true
+                        }
+                        Label { text: modelData.action }
                     }
-                    Label { text: modelData.action }
                 }
             }
         }

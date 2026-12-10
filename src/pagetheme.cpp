@@ -4,6 +4,8 @@
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QStringList>
+#include <algorithm>
+#include <cmath>
 
 #include "theme.h"
 
@@ -13,6 +15,17 @@ QString rgb(const QColor &c) { return QStringLiteral("%1,%2,%3").arg(c.red()).ar
 QString hex(const QColor &c) { return c.name(QColor::HexRgb); }
 QString alpha(const QColor &c, double a) { return QStringLiteral("rgba(%1,%2)").arg(rgb(c), QString::number(a)); }
 
+double luminance(const QColor &c) {
+    auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+    return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+}
+
+// WCAG's contrast ratio, from 1 (none) to 21 (black on white).
+double contrast(const QColor &a, const QColor &b) {
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + .05) / (std::min(la, lb) + .05);
+}
+
 QColor mix(const QColor &a, const QColor &b, double t) {
     return QColor::fromRgbF(float(a.redF() + (b.redF() - a.redF()) * t), float(a.greenF() + (b.greenF() - a.greenF()) * t),
                             float(a.blueF() + (b.blueF() - a.blueF()) * t));
@@ -21,7 +34,13 @@ QColor mix(const QColor &a, const QColor &b, double t) {
 } // namespace
 
 PageTheme::PageTheme(Theme *theme, QObject *parent) : QObject(parent), m_theme(theme) {
-    connect(theme, &Theme::changed, this, &PageTheme::changed);
+    rebuild();
+    connect(theme, &Theme::changed, this, [this] {
+        const QString before = m_script;
+        rebuild();
+        if (m_script != before)
+            emit changed();
+    });
 }
 
 QString PageTheme::css(const Theme &theme) {
@@ -38,6 +57,25 @@ QString PageTheme::css(const Theme &theme) {
     const QColor surface = pick("lighter_background", mix(bg, fg, 0.06));
     const QColor sidebar = pick("dark_background", mix(bg, theme.light() ? fg : QColor("black"), 0.04));
     const QColor muted = pick("muted", mix(fg, bg, 0.4));
+    // Apple's secondary text (artists, times, captions) takes the theme's
+    // muted color when it reads on the page. Many themes' muted is a color
+    // for comments and borders that doesn't (Nord's is 1.7:1), so then the
+    // text color fades toward the background only as far as WCAG's 4.5:1 for
+    // body text allows. Tertiary text (dates, footnotes) keeps its fade down
+    // to 3:1, the floor for large text.
+    auto readable = [&] {
+        if (contrast(muted, bg) >= 4.5)
+            return muted;
+        for (double t = 0.4; t > 0; t -= 0.01)
+            if (contrast(mix(fg, bg, t), bg) >= 4.5)
+                return mix(fg, bg, t);
+        return fg;
+    };
+    const QColor secondary = readable();
+    double faded = 0.45;
+    while (faded < 1 && contrast(mix(bg, fg, faded), bg) < 3)
+        faded += 0.01;
+    const QString tertiary = alpha(fg, std::round(faded * 100) / 100);
     const QColor selection = pick("selection", mix(bg, accent, 0.3));
 
     const QList<std::pair<QString, QString>> vars{
@@ -47,8 +85,8 @@ QString PageTheme::css(const Theme &theme) {
         {"footerBg", hex(bg)}, {"mobileNavigationBG", hex(bg)}, {"lyricsBg", hex(bg)},
 
         {"systemPrimary", hex(fg)}, {"systemPrimary-vibrant", hex(fg)},
-        {"systemSecondary", hex(muted)}, {"systemSecondary-vibrant", hex(muted)},
-        {"systemTertiary", alpha(fg, 0.45)}, {"systemTertiary-vibrant", alpha(fg, 0.45)},
+        {"systemSecondary", hex(secondary)}, {"systemSecondary-vibrant", hex(secondary)},
+        {"systemTertiary", tertiary}, {"systemTertiary-vibrant", tertiary},
         {"systemQuaternary", alpha(fg, 0.12)}, {"systemQuaternary-vibrant", hex(surface)},
         {"systemQuinary", alpha(fg, 0.05)}, {"systemQuinary-vibrant", hex(surface)},
 
@@ -66,12 +104,21 @@ QString PageTheme::css(const Theme &theme) {
         {"navSidebarBG", hex(sidebar)}, {"navSidebarSelectedState", hex(selection)},
         {"labelDivider", alpha(fg, 0.12)}, {"labelDivider-vibrant", alpha(fg, 0.1)}, {"vibrantDivider", alpha(fg, 0.12)},
         {"keyline-border-style", ".5px solid " + alpha(fg, 0.15)}, {"searchBarBorderColor", alpha(fg, 0.15)},
-        {"searchBoxIconFill", hex(muted)},
+        {"searchBoxIconFill", hex(secondary)},
 
         // The glass panels (the player, headers, menus) take the raised surface.
         {"playerBackground", alpha(surface, 0.94)}, {"playerBackgroundFallback", hex(surface)},
         {"miniPlayerBackground", alpha(surface, 0.94)}, {"fallbackMaterialBG", hex(surface)},
         {"glassMaterialBackground", alpha(surface, 0.9)},
+        // Apple Music Classical's player sits across the top, with a display
+        // in the middle like the Music app's, in colors of its own.
+        {"chromePlayerBGFill", alpha(surface, 0.94)}, {"lcd-bg-color", hex(mix(surface, fg, 0.06))},
+        {"lcd-artworkHoverBGColor", alpha(bg, 0.3)},
+        {"playerGradientTop", "transparent"}, {"playerGradientBottom", "transparent"},
+        {"chromePlayerTrackElapsedColor", alpha(fg, 0.6)}, {"chromePlayerVolumeTrackColor", alpha(fg, 0.15)},
+        {"chromePlayerVolumeThumbColor", hex(fg)}, {"chromePlayerVolumeIconColor", alpha(fg, 0.4)},
+        {"playerMissingArtworkBg", hex(mix(surface, fg, 0.08))}, {"playerMissingArtworkIcon", alpha(fg, 0.35)},
+        {"playerPlatterButtonIconFill", hex(fg)}, {"chromeBorderColor", alpha(fg, 0.12)},
         {"systemHeaderMaterialSover", alpha(bg, 0.9)}, {"systemToolbarTitlebarMaterialSover", alpha(bg, 0.9)},
         {"systemStandardUltrathinMaterialSover", alpha(surface, 0.6)},
         {"systemStandardThinMaterialSover", alpha(surface, 0.75)},
@@ -98,7 +145,7 @@ QString PageTheme::css(const Theme &theme) {
         {"navigation-border-color-onLight", alpha(fg, 0.12)}, {"navigation-border-color-onDark", alpha(fg, 0.12)},
     };
     const QList<std::pair<QString, QString>> families{
-        {"systemPrimary", hex(fg)}, {"systemSecondary", hex(muted)}, {"systemTertiary", alpha(fg, 0.45)},
+        {"systemPrimary", hex(fg)}, {"systemSecondary", hex(secondary)}, {"systemTertiary", tertiary},
         {"systemQuaternary", alpha(fg, 0.12)}, {"systemQuinary", alpha(fg, 0.05)},
         {"labelDivider", alpha(fg, 0.12)}, {"glassMaterialBackground", alpha(surface, 0.9)},
     };
@@ -114,11 +161,11 @@ QString PageTheme::css(const Theme &theme) {
     // Apple sets these on the root, and again under its dark-mode query, so
     // a doubled :root outranks both. Artwork-tinted pages set them again on
     // the app's container, inline and from its light or dark class, so it
-    // takes them too.
-    return QStringLiteral(":root:root,:root .app-container.app-container{color-scheme:%1;%2}"
+    // takes them too. scrollbar-color inherits down the tree (including into
+    // shadow roots), so setting it on :root avoids a universal * rule.
+    return QStringLiteral(":root:root,:root .app-container.app-container{color-scheme:%1;scrollbar-color:%6 transparent;%2}"
                           "html,body{background:%3!important;color:%4}"
                           "::selection{background:%5}"
-                          "*{scrollbar-color:%6 transparent}"
                           // The artwork-tinted header paints its buttons
                           // black or white and blends them into the artwork;
                           // here they sit on the theme, in its accent.
@@ -145,6 +192,10 @@ QString PageTheme::css(const Theme &theme) {
                           "--addToLibraryFillOverride:%4!important;--playButtonIconColor:%4!important;"
                           "--playButtonIconHoverColor:%4!important;--nonPlatterIconFill:%4!important}"
                           ".app-container :is(.chrome-volume__slider,.shelf-grid-nav__arrow){background-color:%12!important}"
+                          // Classical's Sign In pill writes in the page's
+                          // background, which vanishes on the raised surface
+                          // the pill takes here.
+                          ".commerce-button.signin--compact{--text-color:%4!important}"
                           // Orchard is the app: no button to open another one.
                           ".navigation__native-cta{display:none!important}"
                           // The sidebar at Apple's smaller step, set on the
@@ -157,12 +208,13 @@ QString PageTheme::css(const Theme &theme) {
         .arg(hex(accent), rgb(accent), hex(theme.accentForeground()), rgb(fg), alpha(fg, 0.08), alpha(surface, 0.9));
 }
 
-QString PageTheme::script() const {
-    // Only Apple Music's own page; the CSS travels as a JSON string, so
-    // nothing in it is read as script.
-    return QStringLiteral(
+void PageTheme::rebuild() {
+    // Only Apple's two players, Apple Music and Apple Music Classical, which
+    // share one set of colors; the CSS travels as a JSON string, so nothing in
+    // it is read as script.
+    m_script = QStringLiteral(
                "(function(css){"
-               "if(location.hostname!=='music.apple.com')return;"
+               "if(location.hostname!=='music.apple.com'&&location.hostname!=='classical.music.apple.com')return;"
                // One sheet per document, kept on the window, so a theme switch
                // updates the very sheet the watcher below puts back.
                "var s=window.__orchardThemeSheet;"

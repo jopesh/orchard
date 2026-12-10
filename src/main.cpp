@@ -1,8 +1,6 @@
 // orchard — Apple Music on the Omarchy desktop: music.apple.com in a themed
 // window, with Widevine for full tracks and MPRIS for the media keys.
 
-#include <QDBusConnection>
-#include <QDBusMessage>
 #include <QGuiApplication>
 #include <QFile>
 #include <QIcon>
@@ -41,6 +39,12 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+    // One Orchard at a time: if another already owns the MPRIS name, raise it
+    // and leave before Qt, Wayland or WebEngine start up.
+    if (!looking && Mpris::raiseExisting())
+        return 0;
+
     // Qt WebEngine reads its Chromium flags once, before the application
     // exists, so the CDM is found and handed over here.
     const QString widevine = Widevine::find();
@@ -56,10 +60,8 @@ int main(int argc, char *argv[]) {
     app.setApplicationVersion(ORCHARD_VERSION);
 
     // Matches the window to orchard.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon. The compiled-in copy covers
-    // a run from build/, and needs qt6-svg's icon engine.
+    // and the launcher pick up the installed icon.
     app.setDesktopFileName("orchard");
-    app.setWindowIcon(QIcon::fromTheme("orchard", QIcon(":/orchard.svg")));
 
     QQuickStyle::setStyle("Material");
 
@@ -73,8 +75,6 @@ int main(int argc, char *argv[]) {
     // re-evaluated when the Omarchy language changes.
     Translator translator;
     app.installTranslator(&translator);
-
-    const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
 
     Theme theme;
     // Outlives the engine below, whose bindings read it until the end.
@@ -95,10 +95,10 @@ int main(int argc, char *argv[]) {
     Player player(start.isEmpty() ? startPage.url() : QUrl(start), widevine);
     Mpris mpris(&player);
     // One Orchard at a time: its web profile can't be shared. Holding the
-    // MPRIS name is the lock, so a second launch raises the first and leaves.
+    // MPRIS name is the lock, so a second launch racing this one raises it and
+    // leaves.
     if (!looking && !mpris.registerOnBus() && mpris.nameTaken()) {
-        QDBusConnection::sessionBus().call(QDBusMessage::createMethodCall(
-            "org.mpris.MediaPlayer2.orchard", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", "Raise"));
+        Mpris::raiseExisting();
         return 0;
     }
 
@@ -117,6 +117,13 @@ int main(int argc, char *argv[]) {
         return 1;
 
     mpris.setWindow(engine.rootObjects().constFirst());
+
+    // Icon theme lookup scans XDG directories synchronously, so run it once
+    // the page load is already under way. The compiled-in copy covers a run
+    // from build/, and needs qt6-svg's icon engine.
+    QTimer::singleShot(0, &app, [&app] {
+        app.setWindowIcon(QIcon::fromTheme("orchard", QIcon(":/orchard.svg")));
+    });
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

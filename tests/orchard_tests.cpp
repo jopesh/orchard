@@ -26,16 +26,13 @@
 #include "translator.h"
 #include "widevine.h"
 
+#include <cmath>
+
 namespace {
 
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
-}
-
-int lines(const QString &path) {
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
 }
 
 // The window's item with this objectName. What a Repeater, ListView or Loader
@@ -51,14 +48,31 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
-// A hyprctl that answers with response.json beside it and counts its calls.
-QString fakeHyprctl(const QString &directory) {
-    const QString command = directory + "/hyprctl";
-    write(command, "#!/bin/bash\necho >> '" + directory.toUtf8() + "/calls'\ncat '" + directory.toUtf8()
-                       + "/response.json'\n");
-    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    return command;
-}
+// Stands in for Hyprland's .socket.sock: answers j/getoption queries with
+// `response` and counts how many times it was asked.
+class FakeHyprlandSocket : public QObject {
+public:
+    bool listen(const QString &path) {
+        connect(&server, &QLocalServer::newConnection, this, [this] {
+            while (auto *client = server.nextPendingConnection()) {
+                connect(client, &QLocalSocket::readyRead, client, [this, client] {
+                    if (client->readAll() == "j/getoption decoration:rounding") {
+                        ++calls;
+                        client->write(response);
+                        client->disconnectFromServer();
+                    }
+                });
+                connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+            }
+        });
+        return server.listen(path);
+    }
+    QString path() const { return server.fullServerName(); }
+
+    QLocalServer server;
+    QByteArray response;
+    int calls = 0;
+};
 
 // A message as the page's bridge logs it. Built rather than written as a raw
 // string literal, which moc can't read.
@@ -268,11 +282,22 @@ private slots:
 
     void playerReportsSeeks() {
         Player player(QUrl("about:blank"));
+        QSignalSpy track(&player, &Player::trackChanged);
+        QSignalSpy state(&player, &Player::stateChanged);
         QSignalSpy seeked(&player, &Player::seeked);
+        // A hello before anything played leaves nothing to reset.
+        QVERIFY(player.handleConsoleMessage(bridge({{"type", "hello"}})));
+        QCOMPARE(track.size(), 0);
+        QCOMPARE(state.size(), 0);
+
         QVERIFY(player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", false}, {"position", 0}})));
+        QCOMPARE(state.size(), 1);
         QVERIFY(player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", true}, {"position", 0.5}})));
+        QCOMPARE(state.size(), 2);
         QCOMPARE(seeked.size(), 0);
+        // A seek that keeps the same playback state and volume reports only the seek.
         QVERIFY(player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", true}, {"position", 90}, {"seeked", true}})));
+        QCOMPARE(state.size(), 2);
         QCOMPARE(seeked.size(), 1);
         QCOMPARE(seeked.first().first().toDouble(), 90.0);
     }
@@ -403,39 +428,41 @@ private slots:
         // The fake Hyprland lives outside the theme directory, whose changes
         // the Theme also follows.
         QTemporaryDir dir, hypr;
-        const QString command = fakeHyprctl(hypr.path());
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
+        FakeHyprlandSocket control;
+        control.response = "{\"int\":4}";
+        QVERIFY(control.listen(hypr.filePath("control.sock")));
         QLocalServer events;
         QVERIFY(events.listen(hypr.filePath("events.sock")));
 
-        // Once on start, and once more when the event socket connects.
-        Theme theme(dir.path(), nullptr, command, events.fullServerName());
+        // Asked once on start; connecting the event socket right away reuses it.
+        Theme theme(dir.path(), nullptr, control.path(), events.fullServerName());
         QTRY_VERIFY(events.hasPendingConnections());
         QLocalSocket *hyprland = events.nextPendingConnection();
-        QTRY_COMPARE(lines(hypr.filePath("calls")), 2);
         QTRY_COMPARE(theme.radius(), 4);
+        QCOMPARE(control.calls, 1);
 
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":10}"));
+        control.response = "{\"int\":10}";
         QTest::qWait(300);
-        QCOMPARE(lines(hypr.filePath("calls")), 2);
+        QCOMPARE(control.calls, 1);
         // Events arrive in pieces; only a whole configreloaded line counts.
         hyprland->write("activewindow>>kitty,~\nconfigrel");
         hyprland->flush();
         QTest::qWait(100);
-        QCOMPARE(lines(hypr.filePath("calls")), 2);
+        QCOMPARE(control.calls, 1);
         hyprland->write("oaded>>\n");
         QTRY_COMPARE(theme.radius(), 10);
-        QCOMPARE(lines(hypr.filePath("calls")), 3);
+        QCOMPARE(control.calls, 2);
     }
 
     void themeReachesHyprlandOnceItListens() {
         QTemporaryDir dir, hypr;
-        const QString command = fakeHyprctl(hypr.path());
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
-        Theme theme(dir.path(), nullptr, command, hypr.filePath("events.sock"));
+        FakeHyprlandSocket control;
+        control.response = "{\"int\":4}";
+        QVERIFY(control.listen(hypr.filePath("control.sock")));
+        Theme theme(dir.path(), nullptr, control.path(), hypr.filePath("events.sock"));
         QTRY_COMPARE(theme.radius(), 4);
 
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":8}"));
+        control.response = "{\"int\":8}";
         QLocalServer events;
         QVERIFY(events.listen(hypr.filePath("events.sock")));
         QTRY_VERIFY_WITH_TIMEOUT(events.hasPendingConnections(), 5000);
@@ -582,12 +609,19 @@ private slots:
         QVERIFY(css.contains("--systemSecondary-vibrantOnLight-blended-plusD:"));
         QVERIFY(css.contains("--joe-color:#fafafa!important"));
         QVERIFY(css.contains("--button-pill-background-color:#112233!important"));
+        // scrollbar-color inherits from :root rather than matching every node with *.
+        QVERIFY(css.contains("scrollbar-color:"));
+        QVERIFY(!css.contains("*{"));
         // Every placeholder was filled.
         QVERIFY(!css.contains(QRegularExpression("%\\d")));
         // A key the theme leaves out is derived, never left empty.
         QVERIFY(!css.contains(":!important"));
         // The CSS reaches the page as a string literal, not as code.
-        QVERIFY(page.script().contains("music.apple.com"));
+        QVERIFY(page.script().contains("'music.apple.com'"));
+        // Apple Music Classical shares Apple Music's colors, and its own
+        // player's are named too.
+        QVERIFY(page.script().contains("'classical.music.apple.com'"));
+        QVERIFY(css.contains("--chromePlayerBGFill:"));
         // It goes in before the page has an <html>, and back when Apple drops it.
         QVERIFY(page.script().contains("MutationObserver"));
         QVERIFY(page.script().endsWith("\");"));
@@ -602,6 +636,64 @@ private slots:
         QVERIFY(!derived.contains("--navSidebarSelectedState:#fafafa"));
         QVERIFY(!derived.contains("#3a3a40"));
         QVERIFY(!derived.contains("#5c5c66"));
+
+        // A muted color meant for borders (Nord's, 1.7:1 on its background)
+        // is too faint for text: secondary text fades only as far as 4.5:1.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"#2e3440\"\n"
+                                                         "foreground = \"#d8dee9\"\n"
+                                                         "muted = \"#4c566a\"\n"));
+        Theme nord(dir.path());
+        const QString nordCss = PageTheme::css(nord);
+        QVERIFY(!nordCss.contains("--systemSecondary:#4c566a"));
+        const QColor secondary(QRegularExpression("--systemSecondary:(#[0-9a-f]{6})").match(nordCss).captured(1));
+        QVERIFY(secondary.isValid());
+        auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+        auto luminance = [&](const QColor &c) {
+            return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+        };
+        const double ratio = (luminance(secondary) + .05) / (luminance(QColor("#2e3440")) + .05);
+        QVERIFY2(ratio >= 4.5 && ratio < 5.5, qPrintable(QString::number(ratio)));
+
+        // One that reads is kept as it is.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"#2e3440\"\n"
+                                                         "foreground = \"#d8dee9\"\n"
+                                                         "muted = \"#a0a8b8\"\n"));
+        Theme readable(dir.path());
+        QVERIFY(PageTheme::css(readable).contains("--systemSecondary:#a0a8b8!important"));
+    }
+
+    void pageThemeRestylesOnlyWhenTheCssChanges() {
+        QTemporaryDir dir, hypr;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n"));
+        FakeHyprlandSocket control;
+        control.response = "{\"int\":4}";
+        QVERIFY(control.listen(hypr.filePath("control.sock")));
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
+        Theme theme(dir.path(), nullptr, control.path(), events.fullServerName());
+        QTRY_VERIFY(events.hasPendingConnections());
+        QLocalSocket *hyprland = events.nextPendingConnection();
+        QTRY_COMPARE(theme.radius(), 4);
+
+        PageTheme page(&theme);
+        QSignalSpy themeChanged(&theme, &Theme::changed);
+        QSignalSpy pageChanged(&page, &PageTheme::changed);
+        const QString before = page.script();
+
+        // The window's corners change, which the page doesn't show.
+        control.response = "{\"int\":10}";
+        hyprland->write("configreloaded>>\n");
+        QTRY_COMPARE(theme.radius(), 10);
+        QCOMPARE(themeChanged.size(), 1);
+        QCOMPARE(pageChanged.size(), 0);
+        QCOMPARE(page.script(), before);
+
+        // A new accent does restyle it.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "accent = \"#445566\"\n"));
+        QTRY_COMPARE(pageChanged.size(), 1);
+        QVERIFY(page.script() != before);
+        QVERIFY(page.script().contains("#445566"));
     }
 
     void startPageRemembersTheLanding() {
@@ -616,12 +708,19 @@ private slots:
         QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/de/home"));
         StartPage(file).landed(QUrl("https://music.apple.com/us/new?l=es-MX"));
         QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
+        // Apple Music Classical lands on the storefront itself, and is
+        // opened next time just the same.
+        StartPage(file).landed(QUrl("https://classical.music.apple.com/de"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://classical.music.apple.com/de"));
+        StartPage(file).landed(QUrl("https://music.apple.com/us/new?l=es-MX"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
 
         // Anything else is not a landing, and leaves the kept one alone.
         for (const char *other : {"https://music.apple.com/", "http://music.apple.com/de/home",
                                   "https://evil.example/de/home", "https://music.apple.com/de/album/x/123",
                                   "https://music.apple.com:8443/de/home", "https://music.apple.com/de/home#x",
-                                  "about:blank"}) {
+                                  "https://classical.music.apple.com/de/album/x/123",
+                                  "https://classical.music.apple.com.evil.example/de", "about:blank"}) {
             QVERIFY2(!StartPage::isLanding(QUrl(other)), other);
             StartPage(file).landed(QUrl(other));
         }
@@ -673,9 +772,11 @@ private slots:
         QVERIFY(banner->isVisible());
         QVERIFY(item(window->contentItem(), "bannerText")->property("text").toString().contains("Widevine"));
 
-        // Once the page reports working DRM, a CDM was found after all.
+        // Once the page reports working DRM, a CDM was found after all, and
+        // the banner drops its inner controls.
         player.handleConsoleMessage(bridge({{"type", "drm"}, {"ok", true}}));
         QTRY_VERIFY(!banner->isVisible());
+        QVERIFY(!item(window->contentItem(), "bannerText"));
 
         // The title says what plays, for the window switcher.
         QCOMPARE(window->title(), QString("Orchard"));
@@ -690,9 +791,11 @@ private slots:
         QVERIFY(command.at(0).first().toString().contains("'play'"));
         QVERIFY(command.at(1).first().toString().contains("'next'"));
 
+        // The shortcuts are made the first time they're asked for.
+        QVERIFY(!window->findChild<QObject *>("help"));
+        QTest::keyClick(window, Qt::Key_F1);
         auto *help = window->findChild<QObject *>("help");
         QVERIFY(help);
-        QTest::keyClick(window, Qt::Key_F1);
         QTRY_VERIFY(help->property("opened").toBool());
         // A Material popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);
@@ -701,9 +804,10 @@ private slots:
         // A security key sign-in: the dialog follows the request's states.
         FakeKeyRequest fake;
         auto *request = &fake;
+        QVERIFY(!window->findChild<QObject *>("securityKey"));
+        QMetaObject::invokeMethod(window, "showSecurityKey", Q_ARG(QVariant, QVariant::fromValue<QObject *>(request)));
         auto *key = window->findChild<QObject *>("securityKey");
         QVERIFY(key);
-        QMetaObject::invokeMethod(key, "show", Q_ARG(QVariant, QVariant::fromValue<QObject *>(request)));
         QTRY_VERIFY(key->property("opened").toBool());
         QCOMPARE(key->property("heading").toString(), QString("Touch your security key"));
         QCOMPARE(key->property("message").toString(), QString("Touch your key to sign in to apple.com."));
@@ -743,6 +847,11 @@ private slots:
         // Runs a script in the page and waits for its answer, as text.
         auto *web = item(window->contentItem(), "web");
         QVERIFY(web);
+        auto *settings = web->property("settings").value<QObject *>();
+        QVERIFY(settings);
+        QCOMPARE(settings->property("autoLoadIconsForPage").toBool(), false);
+        QCOMPARE(settings->property("pdfViewerEnabled").toBool(), false);
+        QCOMPARE(settings->property("dnsPrefetchEnabled").toBool(), true);
         auto evaluate = [&](const QString &script) {
             QObject answer;
             answer.setObjectName("\x01pending");
@@ -798,20 +907,69 @@ private slots:
         root->Raise();
         QTRY_VERIFY(window->isVisible());
 
-        // The back and forward arrows wait until there is somewhere to go,
-        // then take the view back and forward.
+        // The switch to the other player is always there; the back and
+        // forward arrows wait until there is somewhere to go, then take the
+        // view back and forward.
         auto *history = item(window->contentItem(), "history");
         auto *back = item(window->contentItem(), "historyBack");
         auto *forward = item(window->contentItem(), "historyForward");
-        QVERIFY(history && back && forward);
-        QVERIFY(!history->isVisible());
+        auto *playerSwitch = item(window->contentItem(), "playerSwitch");
+        QVERIFY(history && back && forward && playerSwitch);
+        QVERIFY(history->isVisible());
+        QVERIFY(playerSwitch->isVisible());
+        QVERIFY(!back->isVisible());
+        QVERIFY(!forward->isVisible());
+        QCOMPARE(playerSwitch->property("label").toString(), QString("Switch to Apple Music Classical"));
+
+        // The buttons sit centred on Apple's logo and end where its sidebar's
+        // items end, as the page reports them, but never over the logo.
+        auto *webItem = item(window->contentItem(), "web");
+        auto layout = [&](const QByteArray &json) {
+            QMetaObject::invokeMethod(window, "handleLayoutMessage", Q_ARG(QVariant, QString("orchard-layout:" + json)));
+        };
+        const qreal top = webItem->y();
+        layout(R"({"rtl":false,"logoLeft":38,"logoRight":142,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x() + history->width(), 234.0);
+        QCOMPARE(history->y() + history->height() / 2, top + 35);
+        // A long logo pushes them past the items' end rather than over it.
+        layout(R"({"rtl":false,"logoLeft":38,"logoRight":220,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x(), 228.0);
+        // A right-to-left storefront has its sidebar on the right.
+        layout(R"({"rtl":true,"logoLeft":900,"logoRight":1004,"logoMiddle":40,"itemsLeft":808,"itemsRight":1009})");
+        QCOMPARE(history->x(), 808.0);
+        // Anything else is ignored, and the buttons keep their old place.
+        layout(R"({"rtl":false,"logoLeft":"x","logoRight":142,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x() + history->width(), 248.0);
+        QCOMPARE(history->y() + history->height() / 2, top + 42);
+        layout("not json");
+        QCOMPARE(history->x() + history->width(), 248.0);
+
+        // The switch keeps the storefront and the language, and falls back
+        // to Apple's root, which picks them, when the page has none.
+        auto switchTarget = [&](const QString &from, bool toClassical) {
+            QVariant target;
+            QMetaObject::invokeMethod(window, "switchTarget", Q_RETURN_ARG(QVariant, target), Q_ARG(QVariant, from),
+                                      Q_ARG(QVariant, toClassical));
+            return target.toString();
+        };
+        QCOMPARE(switchTarget("https://music.apple.com/de/album/x/123", true),
+                 QString("https://classical.music.apple.com/de"));
+        QCOMPARE(switchTarget("https://music.apple.com/us/new?l=es-MX", true),
+                 QString("https://classical.music.apple.com/us?l=es-MX"));
+        QCOMPARE(switchTarget("https://classical.music.apple.com/de/browse/catalog", false),
+                 QString("https://music.apple.com/de"));
+        QCOMPARE(switchTarget("about:blank", true), QString("https://classical.music.apple.com/"));
+        // Only a language code goes along, never anything else from the URL.
+        QCOMPARE(switchTarget("https://music.apple.com/us/new?l=x%26y%3Dz", true),
+                 QString("https://classical.music.apple.com/us"));
         // Each page's title says it has loaded, before the next one opens.
         const QUrl first("data:text/html,<title>first</title>"), second("data:text/html,<title>second</title>");
         web->setProperty("url", first);
         QTRY_COMPARE(web->property("title").toString(), QString("first"));
         web->setProperty("url", second);
         QTRY_COMPARE(web->property("title").toString(), QString("second"));
-        QTRY_VERIFY(history->isVisible());
+        QTRY_VERIFY(back->isVisible());
+        QVERIFY(forward->isVisible());
         QTRY_VERIFY(back->isEnabled());
         QVERIFY(!forward->isEnabled());
         QMetaObject::invokeMethod(back, "clicked");
@@ -820,6 +978,46 @@ private slots:
         QMetaObject::invokeMethod(forward, "clicked");
         QTRY_COMPARE(web->property("title").toString(), QString("second"));
         QTRY_VERIFY(!forward->isEnabled());
+
+        // Hidden and quiet, the page rests: frozen first, then discarded.
+        enum { Active, Frozen, Discarded };
+        auto lifecycle = [&] { return web->property("lifecycleState").toInt(); };
+        auto pending = [&] { return window->property("pendingCommands").toList().size(); };
+        window->setProperty("restCheck", 50);
+        window->setProperty("discardAfter", 300);
+        // Playing keeps it awake.
+        player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", true}}));
+        QVERIFY(!window->close());
+        QTest::qWait(400);
+        QCOMPARE(lifecycle(), int(Active));
+        player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", false}}));
+        QTRY_COMPARE(lifecycle(), int(Frozen));
+        QTRY_COMPARE(lifecycle(), int(Discarded));
+        // What it played stays in the bar, ready to play again.
+        QVERIFY(player.connected());
+
+        // A command wakes it, and waits for the bridge on the page that
+        // loads again.
+        player.play();
+        QCOMPARE(lifecycle(), int(Active));
+        QCOMPARE(pending(), 1);
+        QTRY_COMPARE(web->property("title").toString(), QString("second"));
+        QTRY_VERIFY(!web->property("loading").toBool());
+        QCOMPARE(evaluate("window.__orchardCommand = function (name) { window.__orchardLast = name }; 'ready'"),
+                 QString("ready"));
+        player.handleConsoleMessage(bridge({{"type", "hello"}}));
+        QCOMPARE(pending(), 1);
+        player.handleConsoleMessage(bridge({{"type", "state"}, {"playing", false}}));
+        QCOMPARE(pending(), 0);
+        QTRY_COMPARE(evaluate("String(window.__orchardLast)"), QString("play"));
+
+        // Still hidden and quiet, so it freezes again; showing it wakes it.
+        QTRY_COMPARE(lifecycle(), int(Frozen));
+        window->setProperty("restCheck", 60 * 1000);
+        root->Raise();
+        QTRY_VERIFY(window->isVisible());
+        QCOMPARE(lifecycle(), int(Active));
+        QTRY_COMPARE(evaluate("document.visibilityState"), QString("visible"));
 
         // MPRIS's Quit and Ctrl+Q both quit.
         root->Quit();

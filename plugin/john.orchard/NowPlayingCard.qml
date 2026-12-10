@@ -17,6 +17,9 @@ Item {
   property color foreground: Commons.Color.popups.text
   // Something is watching the card: the position ticks only then.
   property bool live: false
+  // The popup is on screen (including its fade-out): album art and mask FBOs
+  // wait until then, so background track changes don't fetch art nobody sees.
+  property bool shown: true
 
   signal showRequested()
   signal quitRequested()
@@ -30,6 +33,17 @@ Item {
   readonly property string album: player ? Orchard.clean(player.trackAlbum) : ""
   readonly property string art: player ? Orchard.artUrl(player.trackArtUrl) : ""
   readonly property bool hasTrack: title !== ""
+  readonly property color mutedForeground: Qt.darker(root.foreground, 1.6)
+  readonly property color subtleForeground: Qt.darker(root.foreground, 1.3)
+  property string loadedArt: ""
+  function syncArt() {
+    if (!hasTrack) loadedArt = ""
+    else if (shown) loadedArt = art
+  }
+  onShownChanged: syncArt()
+  onArtChanged: syncArt()
+  onHasTrackChanged: syncArt()
+  Component.onCompleted: syncArt()
   readonly property bool hasLength: !!player && !!player.lengthSupported && player.length > 0
   readonly property real length: hasLength ? player.length : 0
   // Quickshell works out the position when asked; it is asked again each
@@ -120,9 +134,9 @@ Item {
         id: coverArt
         anchors.fill: parent
         anchors.margins: Math.max(cover.borderLeft, 1)
-        visible: root.art !== "" && artImage.status === Image.Ready
-        // Rounded with the theme; a square theme needs no mask.
-        layer.enabled: Style.cornerRadius > 0
+        visible: root.loadedArt !== "" && artImage.status === Image.Ready
+        // Rounded with the theme; a square theme or hidden card needs no mask FBO.
+        layer.enabled: root.shown && visible && Style.cornerRadius > 0
         layer.smooth: true
         layer.effect: MultiEffect {
           maskEnabled: true
@@ -135,7 +149,7 @@ Item {
           id: artImage
           anchors.fill: parent
           crop: true
-          url: root.art
+          url: root.loadedArt
         }
       }
 
@@ -145,7 +159,7 @@ Item {
         id: coverMask
         anchors.fill: coverArt
         visible: false
-        layer.enabled: true
+        layer.enabled: coverArt.layer.enabled
         radius: Math.max(0, Style.cornerRadius - cover.borderLeft)
         color: "black"
       }
@@ -155,7 +169,7 @@ Item {
         anchors.centerIn: parent
         visible: !coverArt.visible
         text: "󰝚"
-        color: Qt.darker(root.foreground, 1.6)
+        color: root.mutedForeground
         font.family: root.fontFamily
         font.pixelSize: Math.round(cover.width * 0.3)
       }
@@ -172,7 +186,7 @@ Item {
         textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         text: "󰝚"
-        color: Qt.darker(root.foreground, 1.6)
+        color: root.mutedForeground
         font.family: root.fontFamily
         font.pixelSize: Style.font.iconLarge
       }
@@ -220,7 +234,7 @@ Item {
         running: root.live
         text: root.album
         visible: text !== ""
-        color: Qt.darker(root.foreground, 1.6)
+        color: root.mutedForeground
         font.family: root.fontFamily
         font.pixelSize: Style.font.bodySmall
       }
@@ -270,12 +284,13 @@ Item {
       LayoutMirroring.enabled: false
       LayoutMirroring.childrenInherit: true
 
+      readonly property string totalTime: Orchard.formatTime(root.length, root.digit)
       // Wide enough for the longest time this track shows, so the bar keeps
       // its length as the seconds change.
       TextMetrics {
         id: widest
         font: elapsedText.font
-        text: Orchard.formatTime(root.length, root.digit)
+        text: progressRow.totalTime
       }
       readonly property real timeWidth: Math.ceil(widest.advanceWidth)
 
@@ -288,7 +303,7 @@ Item {
         width: progressRow.timeWidth
         horizontalAlignment: Text.AlignLeft
         text: Orchard.formatTime(root.position, root.digit)
-        color: Qt.darker(root.foreground, 1.3)
+        color: root.subtleForeground
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         font.features: { "tnum": 1 }
@@ -324,8 +339,8 @@ Item {
         anchors.verticalCenterOffset: root.figureOffset
         width: progressRow.timeWidth
         horizontalAlignment: Text.AlignRight
-        text: Orchard.formatTime(root.length, root.digit)
-        color: Qt.darker(root.foreground, 1.3)
+        text: progressRow.totalTime
+        color: root.subtleForeground
         font: elapsedText.font
       }
     }

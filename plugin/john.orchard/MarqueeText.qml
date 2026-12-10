@@ -22,8 +22,8 @@ Item {
   property int pause: 2000
   property real gap: Style.space(36)
 
-  // The line's full width, whatever the item's width.
-  TextMetrics { id: metrics; font: still.font; text: marquee.text }
+  // The line's full width, measured only while the marquee could run.
+  TextMetrics { id: metrics; font: still.font; text: marquee.running && marquee.visible ? marquee.text : "" }
   readonly property real textWidth: Math.ceil(metrics.advanceWidth)
 
   readonly property bool overflowing: textWidth > width + 0.5
@@ -50,28 +50,32 @@ Item {
     maximumLineCount: 1
   }
 
-  Item {
-    id: viewport
-    visible: marquee.scrolling
+  // Only built while a line actually overflows and scrolls, so lines that fit
+  // (or sit in a closed card) don't keep two extra Text items shaped.
+  Loader {
     anchors.fill: parent
-    clip: true
+    active: marquee.scrolling
+    sourceComponent: Item {
+      id: viewport
+      clip: true
 
-    Text {
-      id: lead
-      textFormat: Text.PlainText
-      text: marquee.text
-      color: marquee.color
-      font: still.font
-      x: marquee.rtl ? viewport.width - marquee.textWidth + marquee.offset : -marquee.offset
-    }
+      Text {
+        id: lead
+        textFormat: Text.PlainText
+        text: marquee.text
+        color: marquee.color
+        font: still.font
+        x: marquee.rtl ? viewport.width - marquee.textWidth + marquee.offset : -marquee.offset
+      }
 
-    // The copy that follows the text in, so a turn ends where it began.
-    Text {
-      textFormat: Text.PlainText
-      text: marquee.text
-      color: marquee.color
-      font: still.font
-      x: marquee.rtl ? lead.x - marquee.distance : lead.x + marquee.distance
+      // The copy that follows the text in, so a turn ends where it began.
+      Text {
+        textFormat: Text.PlainText
+        text: marquee.text
+        color: marquee.color
+        font: still.font
+        x: marquee.rtl ? lead.x - marquee.distance : lead.x + marquee.distance
+      }
     }
   }
 

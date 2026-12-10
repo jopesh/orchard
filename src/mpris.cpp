@@ -27,18 +27,46 @@ Mpris::Mpris(Player *player, QObject *parent) : QObject(parent), m_player(player
     auto *adaptor = new MprisPlayer(this);
 
     connect(player, &Player::trackChanged, this, [this] {
-        propertiesChanged("org.mpris.MediaPlayer2.Player",
-                          {{"Metadata", metadata(*m_player)},
-                           {"CanSeek", m_player->hasTrack() && m_player->duration() > 0}});
+        if (!m_registered)
+            return;
+        QVariantMap changed{{"Metadata", metadata(*m_player)}};
+        const int canSeek = m_player->hasTrack() && m_player->duration() > 0 ? 1 : 0;
+        if (canSeek != m_announcedCanSeek) {
+            m_announcedCanSeek = canSeek;
+            changed.insert("CanSeek", canSeek == 1);
+        }
+        const QString status = playbackStatus(*m_player);
+        if (status != m_announcedStatus) {
+            m_announcedStatus = status;
+            changed.insert("PlaybackStatus", status);
+        }
+        propertiesChanged("org.mpris.MediaPlayer2.Player", changed);
     });
     connect(player, &Player::stateChanged, this, [this] {
-        const bool can = m_player->connected();
-        propertiesChanged("org.mpris.MediaPlayer2.Player", {{"PlaybackStatus", playbackStatus(*m_player)},
-                                                            {"Volume", m_player->volume()},
-                                                            {"CanGoNext", can},
-                                                            {"CanGoPrevious", can},
-                                                            {"CanPlay", can},
-                                                            {"CanPause", can}});
+        if (!m_registered)
+            return;
+        QVariantMap changed;
+        const QString status = playbackStatus(*m_player);
+        if (status != m_announcedStatus) {
+            m_announcedStatus = status;
+            changed.insert("PlaybackStatus", status);
+        }
+        const double volume = m_player->volume();
+        if (volume != m_announcedVolume) {
+            m_announcedVolume = volume;
+            changed.insert("Volume", volume);
+        }
+        const int can = m_player->connected() ? 1 : 0;
+        if (can != m_announcedCanControl) {
+            m_announcedCanControl = can;
+            const bool able = can == 1;
+            changed.insert("CanGoNext", able);
+            changed.insert("CanGoPrevious", able);
+            changed.insert("CanPlay", able);
+            changed.insert("CanPause", able);
+        }
+        if (!changed.isEmpty())
+            propertiesChanged("org.mpris.MediaPlayer2.Player", changed);
     });
     connect(player, &Player::seeked, adaptor, [adaptor](double seconds) { emit adaptor->Seeked(qlonglong(seconds * 1e6)); });
 }
@@ -68,6 +96,14 @@ bool Mpris::registerOnBus() {
     }
     m_registered = true;
     return true;
+}
+
+bool Mpris::raiseExisting() {
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return false;
+    const QDBusMessage reply = bus.call(QDBusMessage::createMethodCall(service, path, "org.mpris.MediaPlayer2", "Raise"));
+    return reply.type() == QDBusMessage::ReplyMessage;
 }
 
 void Mpris::setWindow(QObject *window) {

@@ -7,7 +7,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QStandardPaths>
 #include <cmath>
 
 namespace {
@@ -43,7 +42,7 @@ double luminance(const QColor &c) {
 
 } // namespace
 
-Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
+Theme::Theme(const QString &directory, QObject *parent, const QString &hyprlandSocket, const QString &hyprlandEvents)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
     m_debounce.setSingleShot(true);
@@ -53,19 +52,42 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
 
     // Corners follow Hyprland's effective rounding, which themes and personal
-    // overrides can both set, so ask hyprctl rather than reading its config.
-    // Without Hyprland the corners stay sharp, like Omarchy's default.
+    // overrides can both set, so ask Hyprland's control socket directly rather
+    // than spawning hyprctl or parsing its config. Without Hyprland the
+    // corners stay sharp, like Omarchy's default.
     const bool hyprland = directory.isEmpty() && !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE");
-    m_hyprctl = !hyprctl.isEmpty() ? hyprctl : hyprland ? QStandardPaths::findExecutable("hyprctl") : QString();
+    const QString hyprDir = hyprland ? qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
+                                           + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")
+                                     : QString();
+    m_hyprlandSocket = !hyprlandSocket.isEmpty() ? hyprlandSocket : hyprland ? hyprDir + "/.socket.sock" : QString();
     m_roundingTimeout.setSingleShot(true);
     m_roundingTimeout.setInterval(500);
-    connect(&m_roundingTimeout, &QTimer::timeout, &m_roundingProcess, &QProcess::kill);
-    connect(&m_roundingProcess, &QProcess::errorOccurred, this, [this] { m_roundingTimeout.stop(); });
-    connect(&m_roundingProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(&m_roundingTimeout, &QTimer::timeout, this, [this] {
+        m_roundingReply.clear();
+        m_roundingSocket.abort();
+    });
+    connect(&m_roundingSocket, &QLocalSocket::connected, this, [this] {
+        m_roundingSocket.write("j/getoption decoration:rounding");
+    });
+    connect(&m_roundingSocket, &QLocalSocket::readyRead, this, [this] {
+        if (m_roundingReply.size() < 65536)
+            m_roundingReply.append(m_roundingSocket.read(65536 - m_roundingReply.size()));
+    });
+    connect(&m_roundingSocket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError error) {
+        if (error == QLocalSocket::PeerClosedError)
+            return;
         m_roundingTimeout.stop();
-        const auto value = QJsonDocument::fromJson(m_roundingProcess.readAllStandardOutput()).object().value("int");
-        if (code == 0 && status == QProcess::NormalExit && value.isDouble() && value.toInt(-1) >= 0
-            && value.toInt() != m_radius) {
+        m_roundingReply.clear();
+        m_roundingAgain = false;
+        m_roundingSocket.abort();
+    });
+    connect(&m_roundingSocket, &QLocalSocket::disconnected, this, [this] {
+        m_roundingTimeout.stop();
+        if (m_roundingReply.size() < 65536)
+            m_roundingReply.append(m_roundingSocket.read(65536 - m_roundingReply.size()));
+        const auto value = QJsonDocument::fromJson(m_roundingReply).object().value("int");
+        m_roundingReply.clear();
+        if (value.isDouble() && value.toInt(-1) >= 0 && value.toInt() != m_radius) {
             m_radius = value.toInt();
             emit changed();
         }
@@ -78,30 +100,36 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     // Hyprland announces a reload on its event socket once the new values are
     // in effect (a theme switch, the user's own config), so ask again then
     // rather than polling.
-    const QString events = !hyprlandEvents.isEmpty() ? hyprlandEvents
-                         : hyprland ? qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
-                                          + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock"
-                                    : QString();
+    const QString events = !hyprlandEvents.isEmpty() ? hyprlandEvents : hyprland ? hyprDir + "/.socket2.sock" : QString();
     connect(&m_events, &QLocalSocket::readyRead, this, [this] {
         while (m_events.canReadLine())
             if (m_events.readLine().startsWith("configreloaded>>"))
                 refreshRounding();
     });
-    // Asked again on every connection, since a reload may have come between.
+    // Asked again after a drop or delayed start, since a reload may have come
+    // between; the first connection reuses the query made at startup.
     connect(&m_events, &QLocalSocket::connected, this, [this] {
         m_reconnect.setInterval(1000);
-        refreshRounding();
+        if (m_eventsLost) {
+            m_eventsLost = false;
+            refreshRounding();
+        }
     });
     // A socket that can't be reached or drops is tried again, less often each time.
     m_reconnect.setSingleShot(true);
     m_reconnect.setInterval(1000);
-    connect(&m_events, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
-    connect(&m_events, &QLocalSocket::errorOccurred, &m_reconnect, qOverload<>(&QTimer::start));
+    auto scheduleReconnect = [this] {
+        m_eventsLost = true;
+        m_reconnect.start();
+    };
+    connect(&m_events, &QLocalSocket::disconnected, this, scheduleReconnect);
+    connect(&m_events, &QLocalSocket::errorOccurred, this, scheduleReconnect);
     connect(&m_reconnect, &QTimer::timeout, this, [this, events] {
         m_reconnect.setInterval(std::min(m_reconnect.interval() * 2, 60000));
         m_events.abort();
         m_events.connectToServer(events, QIODevice::ReadOnly);
     });
+    updateDerived();
     if (!events.isEmpty())
         m_events.connectToServer(events, QIODevice::ReadOnly);
     refreshRounding();
@@ -111,23 +139,21 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
 Theme::~Theme() {
     // Nothing reconnects or asks again while the members go.
     m_events.disconnect();
-    m_roundingProcess.disconnect();
-    if (m_roundingProcess.state() != QProcess::NotRunning) {
-        m_roundingProcess.kill();
-        m_roundingProcess.waitForFinished(1000);
-    }
+    m_roundingSocket.disconnect();
+    m_roundingSocket.abort();
 }
 
 void Theme::refreshRounding() {
-    if (m_hyprctl.isEmpty())
+    if (m_hyprlandSocket.isEmpty())
         return;
-    // A query still running may have read the value from before the reload.
-    if (m_roundingProcess.state() != QProcess::NotRunning) {
+    // A query still in flight may have read the value from before the reload.
+    if (m_roundingSocket.state() != QLocalSocket::UnconnectedState) {
         m_roundingAgain = true;
         return;
     }
-    m_roundingProcess.start(m_hyprctl, {"-j", "getoption", "decoration:rounding"});
+    m_roundingReply.clear();
     m_roundingTimeout.start();
+    m_roundingSocket.connectToServer(m_hyprlandSocket, QIODevice::ReadWrite);
 }
 
 // Every `key = "#rrggbb"` in a colors.toml, quoted or bare, with or without a
@@ -151,9 +177,9 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
             modes.insert(key, value);
     }
     for (const QStringList &names : aliases())
-        for (const QString &name : names.mid(1))
-            if (!palette.colors.contains(names.first()) && palette.colors.contains(name))
-                palette.colors.insert(names.first(), palette.colors.value(name));
+        for (qsizetype i = 1; i < names.size(); ++i)
+            if (!palette.colors.contains(names.first()) && palette.colors.contains(names[i]))
+                palette.colors.insert(names.first(), palette.colors.value(names[i]));
 
     QString mode = modes.value("mode", modes.value("theme_type"));
     if (mode.isEmpty() && QFileInfo::exists(QFileInfo(path).absolutePath() + "/light.mode"))
@@ -172,18 +198,16 @@ QColor Theme::color(const QString &key) const {
     return fallbackColors().value(key, fallbackColors().value("foreground"));
 }
 
-QVariantMap Theme::colors() const {
+// Cached on reload so QML bindings reading theme.colors or accentForeground
+// don't rebuild the map or recompute WCAG luminance each time.
+void Theme::updateDerived() {
     QVariantMap colors;
     for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
         colors.insert(it.key(), it.value());
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
         colors.insert(it.key(), it.value());
-    return colors;
-}
-
-// Black or white, whichever reads on the accent (WCAG relative luminance).
-QColor Theme::accentForeground() const {
-    return luminance(accent()) > .179 ? QColor("black") : QColor("white");
+    m_colorMap = std::move(colors);
+    m_accentForeground = luminance(accent()) > .179 ? QColor("black") : QColor("white");
 }
 
 void Theme::reload() {
@@ -209,6 +233,7 @@ void Theme::reload() {
     if (palette.colors != m_colors || light != m_light) {
         m_colors = palette.colors;
         m_light = light;
+        updateDerived();
         emit changed();
     }
 }

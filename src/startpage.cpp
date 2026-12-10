@@ -16,8 +16,9 @@ StartPage::StartPage(const QString &file, QObject *parent) : QObject(parent), m_
 }
 
 bool StartPage::isLanding(const QUrl &url) {
-    static const QRegularExpression path("^/[a-z]{2}/[a-z-]+$");
-    return url.isValid() && url.scheme() == "https" && url.host() == "music.apple.com" && url.userInfo().isEmpty()
+    static const QRegularExpression path("^/[a-z]{2}(/[a-z-]+)?$");
+    return url.isValid() && url.scheme() == "https"
+        && (url.host() == "music.apple.com" || url.host() == "classical.music.apple.com") && url.userInfo().isEmpty()
         && url.port() == -1 && !url.hasFragment() && path.match(url.path()).hasMatch();
 }
 

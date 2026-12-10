@@ -78,23 +78,25 @@ BarWidget {
 
   // A KeyboardPanel, not a PopupCard: the bar's window never takes the
   // keyboard, so a popup of it can't either, and the card's keys need it.
+  // Loaded lazily through `content` so the card isn't built on every monitor
+  // at shell startup until it is opened.
   KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.opened
-    focusTarget: card
-    contentWidth: popup.fittedContentWidth(card.implicitWidth)
-    contentHeight: popup.fittedContentHeight(card.implicitHeight)
+    focusTarget: popup.loadedContent
+    contentWidth: popup.fittedContentWidth(popup.loadedContent ? popup.loadedContent.implicitWidth : Style.space(300))
+    contentHeight: popup.fittedContentHeight(popup.loadedContentHeight)
 
-    NowPlayingCard {
-      id: card
+    content: NowPlayingCard {
       width: parent.width
       player: root.player
       translations: strings
       fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
       live: root.opened
+      shown: popup.visible
       onShowRequested: {
         root.raiseWindow()
         root.close()

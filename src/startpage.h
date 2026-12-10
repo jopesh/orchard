@@ -8,7 +8,8 @@
 // redirect to the storefront's own page (/de/home, /us/new), and lets that
 // be cached for only a minute, so nearly every launch waited on a round trip
 // before the page itself was even asked for. The page the last launch landed
-// on is kept in a file, and the next launch opens it directly.
+// on is kept in a file, and the next launch opens it directly. Switching to
+// Apple Music Classical counts too, so Orchard reopens the player last used.
 class StartPage : public QObject {
     Q_OBJECT
     Q_PROPERTY(QUrl url READ url CONSTANT)
@@ -26,8 +27,9 @@ public:
     // when it is a storefront's own page; anything else is left alone.
     Q_INVOKABLE void landed(const QUrl &url);
 
-    // A storefront's page on Apple Music: https, music.apple.com, and a path
-    // of a country code and one more word.
+    // A storefront's page on Apple Music or Apple Music Classical: https,
+    // music.apple.com or classical.music.apple.com, and a path of a country
+    // code and at most one more word (Classical lands on /de itself).
     static bool isLanding(const QUrl &url);
 
 private:

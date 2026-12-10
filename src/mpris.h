@@ -21,6 +21,8 @@ public:
     bool registerOnBus();
     // Registration failed because another Orchard holds the name.
     bool nameTaken() const { return m_nameTaken; }
+    // Tells a running Orchard to show its window; true when one answered.
+    static bool raiseExisting();
 
     Player *player() const { return m_player; }
 
@@ -44,6 +46,10 @@ private:
     Player *m_player;
     bool m_registered = false;
     bool m_nameTaken = false;
+    QString m_announcedStatus;
+    double m_announcedVolume = -1;
+    int m_announcedCanControl = -1;
+    int m_announcedCanSeek = -1;
 };
 
 class MprisRoot : public QDBusAbstractAdaptor {

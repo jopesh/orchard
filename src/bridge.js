@@ -61,6 +61,16 @@
     }
 
     var hooked = false;
+    var retry = 0;
+    function stopWaiting() {
+        if (retry) {
+            clearInterval(retry);
+            retry = 0;
+        }
+        document.removeEventListener("musickitloaded", hook);
+        document.removeEventListener("musickitconfigured", hook);
+    }
+
     function hook() {
         if (hooked || !window.MusicKit || typeof MusicKit.getInstance !== "function")
             return hooked;
@@ -69,6 +79,7 @@
         if (!mk)
             return false;
         hooked = true;
+        stopWaiting();
 
         var events = MusicKit.Events || {};
         function on(name, handler) {
@@ -146,9 +157,9 @@
         document.addEventListener("musickitloaded", hook);
         document.addEventListener("musickitconfigured", hook);
         var tries = 0;
-        var retry = setInterval(function () {
+        retry = setInterval(function () {
             if (hook() || ++tries > 120)
-                clearInterval(retry);
+                stopWaiting();
         }, 500);
     }
 })();
