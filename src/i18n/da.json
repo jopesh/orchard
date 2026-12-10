@@ -25,6 +25,9 @@
   "Retry": "Prøv igen",
   "Set a PIN for your security key": "Vælg en pinkode til din sikkerhedsnøgle",
   "Show or hide the shortcuts": "Vis eller skjul genvejene",
+  "Switch between Apple Music and Classical": "Skift mellem Apple Music og Classical",
+  "Switch to Apple Music": "Skift til Apple Music",
+  "Switch to Apple Music Classical": "Skift til Apple Music Classical",
   "The PIN has characters the key doesn't accept.": "Pinkoden indeholder tegn, som nøglen ikke accepterer.",
   "The PIN needs at least %Ln characters.": {
     "one": "Pinkoden skal have mindst %Ln tegn.",

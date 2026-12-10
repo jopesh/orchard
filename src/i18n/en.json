@@ -25,6 +25,9 @@
   "Retry": "Retry",
   "Set a PIN for your security key": "Set a PIN for your security key",
   "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "Switch between Apple Music and Classical": "Switch between Apple Music and Classical",
+  "Switch to Apple Music": "Switch to Apple Music",
+  "Switch to Apple Music Classical": "Switch to Apple Music Classical",
   "The PIN has characters the key doesn't accept.": "The PIN has characters the key doesn't accept.",
   "The PIN needs at least %Ln characters.": {
     "one": "The PIN needs at least %Ln character.",

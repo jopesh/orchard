@@ -26,6 +26,8 @@
 #include "translator.h"
 #include "widevine.h"
 
+#include <cmath>
+
 namespace {
 
 bool write(const QString &path, const QByteArray &contents) {
@@ -615,7 +617,11 @@ private slots:
         // A key the theme leaves out is derived, never left empty.
         QVERIFY(!css.contains(":!important"));
         // The CSS reaches the page as a string literal, not as code.
-        QVERIFY(page.script().contains("music.apple.com"));
+        QVERIFY(page.script().contains("'music.apple.com'"));
+        // Apple Music Classical shares Apple Music's colors, and its own
+        // player's are named too.
+        QVERIFY(page.script().contains("'classical.music.apple.com'"));
+        QVERIFY(css.contains("--chromePlayerBGFill:"));
         // It goes in before the page has an <html>, and back when Apple drops it.
         QVERIFY(page.script().contains("MutationObserver"));
         QVERIFY(page.script().endsWith("\");"));
@@ -630,6 +636,30 @@ private slots:
         QVERIFY(!derived.contains("--navSidebarSelectedState:#fafafa"));
         QVERIFY(!derived.contains("#3a3a40"));
         QVERIFY(!derived.contains("#5c5c66"));
+
+        // A muted color meant for borders (Nord's, 1.7:1 on its background)
+        // is too faint for text: secondary text fades only as far as 4.5:1.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"#2e3440\"\n"
+                                                         "foreground = \"#d8dee9\"\n"
+                                                         "muted = \"#4c566a\"\n"));
+        Theme nord(dir.path());
+        const QString nordCss = PageTheme::css(nord);
+        QVERIFY(!nordCss.contains("--systemSecondary:#4c566a"));
+        const QColor secondary(QRegularExpression("--systemSecondary:(#[0-9a-f]{6})").match(nordCss).captured(1));
+        QVERIFY(secondary.isValid());
+        auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+        auto luminance = [&](const QColor &c) {
+            return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+        };
+        const double ratio = (luminance(secondary) + .05) / (luminance(QColor("#2e3440")) + .05);
+        QVERIFY2(ratio >= 4.5 && ratio < 5.5, qPrintable(QString::number(ratio)));
+
+        // One that reads is kept as it is.
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"#2e3440\"\n"
+                                                         "foreground = \"#d8dee9\"\n"
+                                                         "muted = \"#a0a8b8\"\n"));
+        Theme readable(dir.path());
+        QVERIFY(PageTheme::css(readable).contains("--systemSecondary:#a0a8b8!important"));
     }
 
     void pageThemeRestylesOnlyWhenTheCssChanges() {
@@ -678,12 +708,19 @@ private slots:
         QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/de/home"));
         StartPage(file).landed(QUrl("https://music.apple.com/us/new?l=es-MX"));
         QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
+        // Apple Music Classical lands on the storefront itself, and is
+        // opened next time just the same.
+        StartPage(file).landed(QUrl("https://classical.music.apple.com/de"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://classical.music.apple.com/de"));
+        StartPage(file).landed(QUrl("https://music.apple.com/us/new?l=es-MX"));
+        QCOMPARE(StartPage(file).url(), QUrl("https://music.apple.com/us/new?l=es-MX"));
 
         // Anything else is not a landing, and leaves the kept one alone.
         for (const char *other : {"https://music.apple.com/", "http://music.apple.com/de/home",
                                   "https://evil.example/de/home", "https://music.apple.com/de/album/x/123",
                                   "https://music.apple.com:8443/de/home", "https://music.apple.com/de/home#x",
-                                  "about:blank"}) {
+                                  "https://classical.music.apple.com/de/album/x/123",
+                                  "https://classical.music.apple.com.evil.example/de", "about:blank"}) {
             QVERIFY2(!StartPage::isLanding(QUrl(other)), other);
             StartPage(file).landed(QUrl(other));
         }
@@ -870,20 +907,69 @@ private slots:
         root->Raise();
         QTRY_VERIFY(window->isVisible());
 
-        // The back and forward arrows wait until there is somewhere to go,
-        // then take the view back and forward.
+        // The switch to the other player is always there; the back and
+        // forward arrows wait until there is somewhere to go, then take the
+        // view back and forward.
         auto *history = item(window->contentItem(), "history");
         auto *back = item(window->contentItem(), "historyBack");
         auto *forward = item(window->contentItem(), "historyForward");
-        QVERIFY(history && back && forward);
-        QVERIFY(!history->isVisible());
+        auto *playerSwitch = item(window->contentItem(), "playerSwitch");
+        QVERIFY(history && back && forward && playerSwitch);
+        QVERIFY(history->isVisible());
+        QVERIFY(playerSwitch->isVisible());
+        QVERIFY(!back->isVisible());
+        QVERIFY(!forward->isVisible());
+        QCOMPARE(playerSwitch->property("label").toString(), QString("Switch to Apple Music Classical"));
+
+        // The buttons sit centred on Apple's logo and end where its sidebar's
+        // items end, as the page reports them, but never over the logo.
+        auto *webItem = item(window->contentItem(), "web");
+        auto layout = [&](const QByteArray &json) {
+            QMetaObject::invokeMethod(window, "handleLayoutMessage", Q_ARG(QVariant, QString("orchard-layout:" + json)));
+        };
+        const qreal top = webItem->y();
+        layout(R"({"rtl":false,"logoLeft":38,"logoRight":142,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x() + history->width(), 234.0);
+        QCOMPARE(history->y() + history->height() / 2, top + 35);
+        // A long logo pushes them past the items' end rather than over it.
+        layout(R"({"rtl":false,"logoLeft":38,"logoRight":220,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x(), 228.0);
+        // A right-to-left storefront has its sidebar on the right.
+        layout(R"({"rtl":true,"logoLeft":900,"logoRight":1004,"logoMiddle":40,"itemsLeft":808,"itemsRight":1009})");
+        QCOMPARE(history->x(), 808.0);
+        // Anything else is ignored, and the buttons keep their old place.
+        layout(R"({"rtl":false,"logoLeft":"x","logoRight":142,"logoMiddle":35,"itemsLeft":33,"itemsRight":234})");
+        QCOMPARE(history->x() + history->width(), 248.0);
+        QCOMPARE(history->y() + history->height() / 2, top + 42);
+        layout("not json");
+        QCOMPARE(history->x() + history->width(), 248.0);
+
+        // The switch keeps the storefront and the language, and falls back
+        // to Apple's root, which picks them, when the page has none.
+        auto switchTarget = [&](const QString &from, bool toClassical) {
+            QVariant target;
+            QMetaObject::invokeMethod(window, "switchTarget", Q_RETURN_ARG(QVariant, target), Q_ARG(QVariant, from),
+                                      Q_ARG(QVariant, toClassical));
+            return target.toString();
+        };
+        QCOMPARE(switchTarget("https://music.apple.com/de/album/x/123", true),
+                 QString("https://classical.music.apple.com/de"));
+        QCOMPARE(switchTarget("https://music.apple.com/us/new?l=es-MX", true),
+                 QString("https://classical.music.apple.com/us?l=es-MX"));
+        QCOMPARE(switchTarget("https://classical.music.apple.com/de/browse/catalog", false),
+                 QString("https://music.apple.com/de"));
+        QCOMPARE(switchTarget("about:blank", true), QString("https://classical.music.apple.com/"));
+        // Only a language code goes along, never anything else from the URL.
+        QCOMPARE(switchTarget("https://music.apple.com/us/new?l=x%26y%3Dz", true),
+                 QString("https://classical.music.apple.com/us"));
         // Each page's title says it has loaded, before the next one opens.
         const QUrl first("data:text/html,<title>first</title>"), second("data:text/html,<title>second</title>");
         web->setProperty("url", first);
         QTRY_COMPARE(web->property("title").toString(), QString("first"));
         web->setProperty("url", second);
         QTRY_COMPARE(web->property("title").toString(), QString("second"));
-        QTRY_VERIFY(history->isVisible());
+        QTRY_VERIFY(back->isVisible());
+        QVERIFY(forward->isVisible());
         QTRY_VERIFY(back->isEnabled());
         QVERIFY(!forward->isEnabled());
         QMetaObject::invokeMethod(back, "clicked");
